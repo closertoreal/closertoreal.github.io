@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
-PROTECTED = (".github/", ".change-control/", "tools/change_scope_guard.py")
+PROTECTED = (".github/", ".change-control/", "tools/")
 
 
 def git(*args: str) -> bytes:

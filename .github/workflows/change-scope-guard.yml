@@ -1,4 +1,4 @@
-# Approved edits only. Install this workflow on master before enforcing status checks.
+# Approved edits only. Central trusted workflow on master; checks PRs to master and NEW.
 # CAUTION: pull_request_target must be enabled by repository Actions policy.
 # The PR code is fetched only as data, NEVER executed.
 name: Change Scope Guard
@@ -10,45 +10,28 @@ permissions:
 jobs:
   exact-change-check:
     name: exact-change-check
-    if: github.event.pull_request.base.ref == 'master'
+    if: github.event.pull_request.base.ref == 'master' || github.event.pull_request.base.ref == 'NEW'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout trusted master revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Run trusted validator regression tests
         run: python3 -m unittest discover -s tools -p 'test_*scope_guard.py' -v
-      - name: Fetch proposed revision as data
+      - name: Fetch target and proposed revisions as data
         env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: git fetch --no-tags origin "$HEAD_SHA"
+        run: git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
       - name: Check exact approved change or approval-only PR
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          set -euo pipefail
-          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
-            echo "FAIL: only same-repository approved branches are supported"
-            exit 1
-          fi
-          if [[ "$HEAD_BRANCH" =~ ^approved/[a-z][a-z0-9-]{2,63}$ ]]; then
-            APPROVAL_ID="${HEAD_BRANCH#approved/}"
-            SPEC=".change-control/approvals/${APPROVAL_ID}.json"
-            if [ ! -f "$SPEC" ]; then
-              echo "FAIL: no trusted pre-approved manifest: $SPEC"
-              exit 1
-            fi
-            python3 tools/change_scope_guard.py --base "$BASE_SHA" --head "$HEAD_SHA" --spec "$SPEC"
-          elif [[ "$HEAD_BRANCH" =~ ^setup/approval-[a-z][a-z0-9-]{2,63}$ ]]; then
-            APPROVAL_ID="${HEAD_BRANCH#setup/approval-}"
-            python3 tools/validate_scope_approval.py --base "$BASE_SHA" --head "$HEAD_SHA" --name "$APPROVAL_ID"
-          else
-            echo "FAIL: branch must be approved/<id> or setup/approval-<id>"
-            exit 1
-          fi
+          python3 tools/check_pr_scope.py --base "$BASE_SHA" --head "$HEAD_SHA" --base-branch "$BASE_BRANCH" --head-branch "$HEAD_BRANCH" --head-repo "$HEAD_REPO" --repo "$GITHUB_REPOSITORY"
