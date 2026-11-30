@@ -34,7 +34,7 @@ function protocolRecords(){
  }));
  return base.concat(notes);
 }
-let source="all",scope="step",disputed=false,search="",selected=null,expanded=false,mobileDetail=false,questionOpen=false;
+let source="all",scope="step",search="",selected=null,expanded=false,mobileDetail=false;
 let lastStep=null;
 const hub=document.createElement("div");hub.id="erHub";hub.className="er-hub";
 hub.setAttribute("aria-label","Комментарии протокола и экспертов к шагам схемы");
@@ -45,8 +45,8 @@ const data=()=>expertRecords.concat(protocolRecords());
 const atStep=()=>steps[state.index]?.code||"";
 const snippet=(t,n)=>{let s=String(t||"").replace(/\s+/g," ").trim();return s.length>n?s.slice(0,n-1).trimEnd()+"…":s};
 function matches(r){
- const input=[r.comment,r.text,r.mapping,r.oldObject,r.oldStep,r.n,r.kind,r.note,...(r.questions||[]).map(x=>x.question+" "+x.answer),...(r.proposals||[]).map(x=>x.text)].join(" ").toLowerCase();
- return (source==="all"||r.origin===source)&&(!disputed||r.origin==="expert"&&r.status==="disputed")&&
+ const input=[r.comment,r.text,r.mapping,r.oldObject,r.oldStep,r.n,r.kind,r.note,...(r.proposals||[]).map(x=>x.text)].join(" ").toLowerCase();
+ return (source==="all"||r.origin===source)&&
   (scope==="all"||actualSteps(r).includes(atStep()))&&(!search||input.includes(search));
 }
 function listCount(){
@@ -62,18 +62,16 @@ function build(){
  '<button type="button" data-er-source="expert">✎ Эксперты</button>'+
  '<button type="button" data-er-source="protocol">Протокол</button></div>'+
  '<div class="er-toolbar-second"><label class="er-scope-control"><span class="sr-only">Область просмотра</span><select id="erScope"><option value="step">К этому шагу</option><option value="all">Все шаги</option></select></label>'+
- '<label class="er-filter-disputed"><input type="checkbox" id="erDisputed"> Спорные</label>'+
+
  '<label class="er-search"><span class="sr-only">Поиск по комментариям</span><input id="erSearch" type="search" placeholder="Поиск по правкам…" aria-label="Поиск по комментариям"></label>'+
  '<button class="er-expand" type="button" aria-pressed="false" title="Увеличить панель материалов">Развернуть</button></div></div>'+
  '<div class="er-context"><span id="erContext"></span><span id="erMatches"></span></div>'+
  '<div class="er-core"><div class="er-list" id="erList" role="listbox" aria-label="Замечания и правки"></div>'+
  '<div class="er-detail" id="erDetail" aria-live="polite"></div></div>';
  hub.querySelector("#erScope").value=scope;
- hub.querySelector("#erDisputed").checked=disputed;
  hub.querySelector("#erSearch").value=search;
  hub.addEventListener("click",onClick);
  hub.querySelector("#erScope").addEventListener("change",ev=>{scope=ev.target.value;selected=null;mobileDetail=false;refresh()});
- hub.querySelector("#erDisputed").addEventListener("change",ev=>{disputed=ev.target.checked;selected=null;mobileDetail=false;refresh()});
  hub.querySelector("#erSearch").addEventListener("input",ev=>{search=ev.target.value.trim().toLowerCase();selected=null;mobileDetail=false;refresh()});
  refresh();
 }
@@ -84,7 +82,7 @@ function label(r){
 function listItem(r){
  const active=r.id===selected;
  const subject=r.origin==="expert"?r.comment:r.text;
- const state=r.origin==="expert"&&r.status==="disputed"?'<span class="er-flag">Вопрос РГ</span>':"";
+ const state="";
  return '<button type="button" role="option" aria-selected="'+String(active)+'" data-er-item="'+esc(r.id)+'" class="er-item'+(active?" is-selected":"")+' '+r.origin+'">'+
  '<span class="er-item-meta"><span class="er-source-name">'+label(r)+'</span>'+state+'</span>'+
  '<span class="er-item-text">'+esc(snippet(subject,145))+'</span>'+
@@ -109,17 +107,8 @@ function proposal(p,index){
  ""+
  '</section>';
 }
-function question(q){
- const needs=/РГ/.test(q.state||"");
- return '<div class="er-question'+(needs?" er-open-question":"")+'">'+
- '<div class="er-question-head"><b>'+esc(q.question)+'</b>'+(needs?'<span>Нужна РГ</span>':"")+'</div>'+
- '<div class="er-answer">'+esc(q.answer)+'</div>'+
- (q.source?'<div class="er-evidence">Источник: '+esc(q.source)+'</div>':"")+'</div>';
-}
 function expertDetail(r){
- const pending=r.questions.filter(x=>/РГ/.test(x.state||""));
- const verified=r.questions.filter(x=>!/РГ/.test(x.state||""));
- const tag=r.status==="disputed"?'<span class="er-detail-warning">Есть открытые вопросы</span>':"";
+ const tag="";
  return '<div class="er-detail-head"><button type="button" class="er-back" data-er-back>← К списку</button>'+
  '<span class="er-detail-source expert">✎ Эксперт '+esc(r.sourceColumn)+'</span>'+tag+'</div>'+
  '<h3>'+(schemeVersion()==="old"?"Комментарий к шагу ":"Исходный комментарий к шагу ")+esc(r.oldStep)+'</h3>'+
@@ -128,8 +117,8 @@ function expertDetail(r){
  actualSteps(r).map(x=>'<button type="button" data-er-goto="'+esc(x)+'"'+(atStep()===x?' class="is-current"':'')+'>Шаг '+esc(x)+'</button>').join("")+'</div>'+
  (schemeVersion()==="old"?"":'<h4>Предложения для выбранного шага</h4>'+
  r.proposals.filter(p=>String(p.step)===atStep()).map(proposal).join(""))+
- (pending.length?'<h4 class="er-open-title">Что ещё выяснить у рабочей группы · '+pending.length+'</h4>'+pending.map(question).join(""):"")+
- (verified.length?'<details class="er-researched"'+(questionOpen?' open':'')+'><summary>Остальные вопросы, ответы и источники · '+verified.length+'</summary>'+verified.map(question).join("")+'</details>':"")+
+
+
  '<p class="er-nonfinal">Предложения отделены от текста схемы и от протокольных правок. «Правки не нужны» другого эксперта не отменяет их.</p>';
 }
 function protocolDetail(r){
