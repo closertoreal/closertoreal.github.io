@@ -6,6 +6,7 @@ on:
     branches:
       - change-control/guard-prototype-20261122
       - change-control/approval-lane-20261123
+      - setup/guard-new-support-20261130
 permissions:
   contents: read
 jobs:
