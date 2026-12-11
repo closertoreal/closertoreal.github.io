@@ -1206,6 +1206,22 @@ details{margin:12px 0}
 label{display:block;margin:6px 0}
 .paper{max-width:760px;margin:14px auto;background:white;padding:32px;font:16px/1.6 Georgia,serif}
 .paper h2{text-align:center}
+.role-context{border-left:5px solid var(--role-color,#64748b);background:white;padding:10px 12px;border-radius:6px;margin:8px 0}
+.role-catalog{display:flex;flex-direction:column;gap:8px}
+.role-catalog article{margin:0;border-left:4px solid var(--role-color,#64748b)}
+.role-filter.active{color:#fff;background:var(--role-color,#64748b)}
+section{border-top:5px solid var(--role-color,#64748b)}
+.role-context strong{color:var(--role-color,#64748b)}
+
+.ff{display:flex;flex-direction:column;gap:4px;margin:12px 0;min-width:0}
+.ff input,.ff textarea,.ff select{width:100%;font:inherit;border:1px solid #c6d6df;border-radius:6px;padding:8px;color:#183245;background:#fff}
+.ff textarea{resize:vertical;min-height:56px}
+.ff input:disabled,.ff textarea:disabled{background:#f1f5f7;color:#435768;opacity:1}
+.ff-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:0 12px}
+.ff-person{border:1px solid #dce4ea;border-radius:8px;padding:10px}
+.ff-paper-field{margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ff-paper-field b{font-size:13px;font-family:Arial,sans-serif}
+.ff-paper-field div{border-bottom:1px solid #acbac4;color:#23486a;padding-bottom:4px}
 @media(max-width:1100px){aside{width:180px}main{padding:14px}section{width:290px}}
 @media(max-width:780px){.layout{flex-direction:column}aside,section{width:100%;max-width:none;max-height:34vh}header{padding:7px}aside{max-height:16vh}section.fold{height:58px}}
 </style><dialog aria-label="Прототип СИД"></dialog>`
@@ -1220,7 +1236,13 @@ const functions=['Создать АОСР из инспекции','Выбрат
 const links=['15 18','16 18 20','12 17','18 19 20','8 11 10','15 18 20 19 29','1 16 18','16 14','5','0 30','5 18 19','1 10 29','15 20','15 20','15 18','18 19','20','20 19 29','19 20 29']
 const substeps={15:['15.1','15.2'],18:['18.1','18.5','18.6','18.7'],20:['20.1','20.2','20.3','20.4'],19:['19.1','19.2','19.3']}
 const areaScenarios=[[0,8,10],[8],[ ],[3,4],[1],[10],[0],[],[],[],[5],[],[0],[1],[0,1,8,10],[2,3,4,5,9],[6],[7],[7]]
-const roles=['Инженер ПТО подрядчика','Строительный контроль','Подписант подрядчика','Подписант заказчика','Специалист ПКИД','Другой подрядчик']
+const roles=['Подрядчик','СК заказчика','Подрядчик','Подписант заказчика · роль уточняется','ПКИД (Заказчик)','Подрядчик · другая организация']
+const roleGroups=[0,1,4], groupFor=r=>r===2||r===5?0:r===3?null:r
+const colors={0:'#2563eb',1:'#b45309',4:'#16836b'}
+const roleColor=r=>colors[groupFor(r)]||'#64748b'
+const actorName=(r,a)=>a==='sign1'?'Подрядчик':a==='sign2'?'Подписант заказчика · роль уточняется':roles[r]
+const scenarioRoles=c=>[...new Set(c.path.map(a=>groupFor(roleFor(a))).filter(r=>r!==null))]
+let chosenRole=null,roleMode='all'
 const inspections=[
  ['123','Бетонная подготовка','Ф-1','Принято','12 м³','12 м³'],
  ['124','Армирование','Ф-2','Принято','3 т','3 т'],
@@ -1286,18 +1308,37 @@ const scenarios=[
  ['Исправить подписанный акт','revise fix save','Исходная версия сохранена'],
  ['Полный путь АОСР',draft+' check send reject fix save check send approve sign1 sign2 view include submit audit','Подписанная версия включена в проверенный комплект']
 ].map(([title,path,result],i)=>({title,path:path.split(' '),result,id:'SC-'+String(i+1).padStart(2,'0')}))
-const key='sid.webft01.v1'
-function fresh(){return {page:'list',area:14,tab:2,role:0,id:'125',phase:'',version:0,log:[],versions:[],signs:[],snapshots:[],extra:0,archive:[],rd:2,tour:null,done:[],sources:true}}
+const key='sid.webft01.v2',legacyKey='sid.webft01.v1'
+function fresh(){return {page:'list',area:14,tab:2,role:0,id:'125',phase:'',version:0,log:[],versions:[],signs:[],snapshots:[],extra:0,archive:[],rd:2,tour:null,done:[],sources:true,records:{},packItems:{},activeDoc:null,docSeq:0}}
+const clone=x=>JSON.parse(JSON.stringify(x))
 let s=fresh(),message='',hint=false,fold=false,tree=true,solo=false
-try{const old=JSON.parse(localStorage.getItem(key));if(old?.log)s=old}catch{}
-function remember(){try{localStorage.setItem(key,JSON.stringify(s))}catch{message='Сохранение в этом браузере недоступно'}}
+let workspace={active:'free',seq:0,items:{},done:[]}
+let storageNotice='',storageBlocked=false
+function readStored(k,valid){
+ let raw=null;try{raw=localStorage.getItem(k);if(raw==null)return null;const v=JSON.parse(raw);if(!valid(v))throw Error('Несовместимый формат');return v}
+ catch(e){if(raw!==null){try{const recovery=k+'.recovery';if(localStorage.getItem(recovery)==null)localStorage.setItem(recovery,raw);else if(localStorage.getItem(recovery)!==raw){storageBlocked=true;storageNotice='Несовместимые данные сохранены на исходном ключе: автоматическое сохранение отключено, чтобы не потерять предыдущую копию.';return null}storageNotice='Несовместимые данные сохранены в '+recovery+'. Работа продолжена в отдельном состоянии; исходные данные не восстановлены автоматически.'}catch{storageBlocked=true;storageNotice='Невозможно создать резервную копию. Автоматическое сохранение отключено, чтобы сохранить исходные данные.'}}else{storageBlocked=true;storageNotice='Хранилище браузера недоступно. Работа возможна только в текущем сеансе.'}return null}
+}
+const old=readStored(key,v=>v&&typeof v==='object'&&v.items&&v.items[v.active]&&Array.isArray(v.done)&&Array.isArray(v.items[v.active].log)&&Number.isInteger(v.seq));
+if(old){workspace=old;s=workspace.items[workspace.active];chosenRole=roleGroups.includes(workspace.chosenRole)?workspace.chosenRole:null;roleMode=workspace.roleMode==='mine'&&chosenRole!==null?'mine':'all';solo=!!workspace.solo}
+else{const v1=readStored(legacyKey,v=>v&&Array.isArray(v.log));if(v1)s={...fresh(),...v1}}
+if(storageNotice)message=storageNotice
+const actKeys=['actId','phase','version','versions','signs','extra','rdUsed','sheet','mat','cert','geo','next','axes','note','saved','checked','unresolved','comment','included','form','formAuto','formRefs','formOrigins','frozenLinks','signatureMeta','signatureEvents']
+function ensureState(){s.records||={};s.packItems||={};s.docSeq||=0;s.versions||=[];s.signs||=[];s.log||=[];s.snapshots||=[];s.packDecisions||=[];s.transfers||=[];s.done||=[];if(s.version&&!s.activeDoc)s.activeDoc='act:'+s.actId}
+function saveAct(){ensureState();if(!s.activeDoc||!s.version)return;const k=s.activeDoc,p=s.records[k]||{},data={};for(const x of actKeys)if(s[x]!==undefined)data[x]=clone(s[x]);s.records[k]={...p,key:k,id:k,code:'18',type:'aosr',title:'АОСР · ИН-00'+s.actId,fields:clone(s.form||{number:'АОСР-'+s.actId}),status:s.phase,version:s.version,inspection:s.actId,act:data,mode:'create',descriptor:{key:k,code:'18',title:'АОСР · ИН-00'+s.actId,type:'aosr',category:'ИД',actor:'Подрядчик',inspection:s.actId,source:'Инспекция ИН-00'+s.actId}}}
+function activateAct(k){ensureState();if(s.activeDoc===k&&s.version){s.id=s.actId;s.page='act';return true}const r=s.records[k];if(!r?.act)return false;saveAct();for(const x of actKeys)delete s[x];Object.assign(s,clone(r.act));s.activeDoc=k;s.id=s.actId;s.page='act';return true}
+function clearAct(){saveAct();for(const x of actKeys)delete s[x];Object.assign(s,{activeDoc:null,phase:'',version:0,versions:[],signs:[],extra:0})}
+function actForInspection(n){ensureState();return Object.values(s.records).find(r=>r.act&&r.inspection===n)?.key||(s.version&&s.actId===n?s.activeDoc:null)}
+function remember(){try{saveAct();workspace.items[workspace.active]=clone(s);workspace.done=[...new Set([...workspace.done,...s.done])];workspace.chosenRole=chosenRole;workspace.roleMode=roleMode;workspace.solo=solo;if(!storageBlocked)localStorage.setItem(key,JSON.stringify(workspace))}catch{storageNotice='Сохранение в этом браузере недоступно. Проверьте свободное место и разрешения.';message=storageNotice}}
+function switchWorkspace(k){if(!workspace.items[k])return false;remember();workspace.active=k;s=clone(workspace.items[k]);ensureState();if(s.tour)s.tour.paused=true;tree=true;fold=false;hint=false;return true}
+ensureState()
+
 const inspect=()=>inspections.find(x=>x[0]===s.id)
 const step=()=>s.tour&&scenarios[s.tour.n].path[s.tour.pos]
-const roleFor=a=>({reject:1,approve:1,sign1:2,sign2:3,audit:4})[a]??0
+const extraRoles={};const roleFor=a=>extraRoles[a]??({reject:1,approve:1,sign1:2,sign2:3,audit:4})[a]??0
 const running=()=>s.tour&&!s.tour.paused&&step()
 const editable=()=>s.phase==='Черновик'&&s.role===0
 function log(action,before){
- s.log.push([new Date().toLocaleTimeString('ru'),roles[s.role],action,before,s.phase||inspect()[3]])
+ s.log.push([new Date().toLocaleTimeString('ru'),roles[s.role],action,before,s.phase||inspect()[3],s.imitation?'Имитация системой':'Действие пользователя',s.activeDoc||null])
 }
 function issues(){
  const errors=[]
@@ -1315,8 +1356,10 @@ function apply(a){
  const num=Number(a.match(/\d+$/)?.[0])
  if(/^i\d/.test(a)){s.id=a.slice(1);s.page='inspection';return true}
  if(a==='create'){
-  if(s.version||!['125','127'].includes(s.id)||s.role!==0)return false
-  Object.assign(s,{version:1,phase:'Черновик',actId:s.id,page:'act',rdUsed:2})
+  if(!['123','124','125','127'].includes(s.id)||s.role!==0)return false
+  if(actForInspection(s.id)){activateAct(actForInspection(s.id));return true}
+  const n=s.id;clearAct();s.id=n
+  Object.assign(s,{version:1,phase:'Черновик',actId:n,activeDoc:'act:'+n,page:'act',rdUsed:2})
  }else if(/^sheet|^mat|^cert|^next|^geo$|^fix$|^extra/.test(a)){
   if(!editable())return false
   if(a.startsWith('sheet'))s.sheet=num
@@ -1337,52 +1380,54 @@ function apply(a){
   s.versions.push(snapshot());s.comment='Уточните границы армирования Ф-1 в осях 1–2, версия '+s.version
   s.version++;s.phase='Черновик';s.unresolved=true;s.checked=s.saved=false
  }else if(a==='approve'&&s.role===1&&s.phase==='На проверке')s.phase='Согласован'
- else if(a==='sign1'&&s.role===2&&s.phase==='Согласован'){s.signs.push(roles[2]);s.phase='Частично подписан'}
- else if(a==='sign2'&&s.role===3&&s.phase==='Частично подписан'){s.signs.push(roles[3]);s.phase='Подписан'}
+ else if(a==='sign1'&&[0,2].includes(s.role)&&s.phase==='Согласован'){if(!signGuard('contractor'))return false;signEvent('contractor');s.signs.push('Подписант подрядчика · имитация');s.phase='Частично подписан'}
+ else if(a==='sign2'&&s.role===3&&s.phase==='Частично подписан'){if(!signGuard('customer'))return false;signEvent('customer');s.signs.push('Подписант заказчика · имитация');s.phase='Подписан'}
  else if(a==='revise'&&s.role===0&&s.phase==='Подписан'){
-  s.versions.push(snapshot());s.version++;s.phase='Черновик';s.signs=[];s.checked=s.saved=false;s.page='act'
- }else if(a==='view'){s.id=s.actId;s.page='preview'}
- else if(a==='include'&&s.role===0&&s.phase==='Подписан'){s.included=s.version;s.page='pack';s.audit=false}
- else if(a==='submit'&&s.included&&s.role===0){s.snapshots.push(s.included);s.audit=false}
- else if(a==='audit'&&s.role===4){s.audit=true}
+  s.versions.push(snapshot());s.version++;s.phase='Черновик';s.signs=[];s.signatureEvents=[];s.checked=s.saved=false;s.page='act'
+ }else if(a==='view'&&s.version){s.id=s.actId;s.page='preview'}
+ else if(a==='include'&&s.role===0&&s.phase==='Подписан'){s.included=s.version;s.packItems[s.activeDoc]={id:s.activeDoc,version:s.version,snapshot:snapshot()};s.page='pack';s.audit=false}
+ else if(a==='submit'&&Object.keys(s.packItems).length&&s.role===0){s.snapshots.push({id:'PRE-'+(s.snapshots.length+1),version:s.included,items:clone(s.packItems),date:new Date().toISOString(),recipient:'ПКИД (Заказчик)',origin:s.imitation?'system':'user'});s.audit=false}
+ else if(a==='audit'&&s.role===4){s.audit=true;s.auditResult=packCoverage(s.snapshots.at(-1)?.items||s.packItems)}
+ else if(['packreturn','packaccept','packtransfer','packplan'].includes(a)){if(!packageOperation(a))return false}
  else return false
  const entry=a.startsWith('sheet')?'РД · лист '+num:a.startsWith('mat')?'Материал · '+materials[num]:a.startsWith('cert')?'Сертификат №'+(124+num):a.startsWith('next')?'Работа · '+nextWork[num]:a.startsWith('extra')?'Дополнительные документы · '+num:tasks[a]?.[0]||a
  log(entry,before)
+ saveAct()
  return true
 }
+function captureStepPage(){
+ const t=s.tour;if(t&&step())t.stepPage={page:s.page,tab:s.tab,id:s.id,activeDoc:s.activeDoc,recordId:s.recordId,formStep:s.formStep,recordList:s.recordList,packDoc:s.packDoc};
+}
+function returnStepPage(){
+ const p=s.tour?.stepPage;if(!p)return false;
+ if(p.activeDoc&&p.activeDoc!==s.activeDoc&&!activateAct(p.activeDoc))return false;
+ for(const k of ['page','tab','id','recordId','formStep','recordList','packDoc']){if(p[k]!==undefined)s[k]=p[k];else delete s[k]}
+ delete s.recordVersion;s.catalog=false;return true
+}
 function start(n,carry=false){
- const previous=s
- if(!carry){
-  s=fresh();s.done=previous.done;s.archive=previous.archive
-  const path=scenarios[10].path
-  const end=[0,3,8,10,11,16,18,21,0,18,0][n]
-  for(const a of path.slice(0,end)){s.role=roleFor(a);apply(a)}
- }
- if(carry&&n===7&&!s.snapshots.length)apply('submit')
- s.page=n===7?'pack':s.page;s.area=14;s.tab=2;s.tour={n,pos:0,skip:[],history:[],solo,paused:false}
- tree=false;fold=false;hint=false;message=''
- s.role=roleFor(step())
+ const previous=s,selected=chosenRole;
+ if(!carry){remember();workspace.active='run-'+(++workspace.seq)+'-'+scenarios[n].id;s=fresh();s.done=[...workspace.done];s.archive=previous.archive||[];
+ const path=scenarios[10].path,end=[0,3,8,10,11,16,18,21,0,18,0][n]??0;s.imitation=true;for(const a of path.slice(0,end)){s.role=roleFor(a);if(!apply(a))throw Error('Не удалось подготовить учебную ситуацию: '+a)}if(scenarios[n].packageSetup)preparePack(scenarios[n].packageSetup);delete s.imitation}
+ if(carry&&n===7&&!s.snapshots.length){s.role=0;apply('submit')}
+ s.page=n===7?'pack':s.page;s.area=scenarios[n].area??14;s.tab=2;s.tour={n,pos:0,skip:[],history:[],solo,paused:false,chosenRole:selected,mode:selected===null?'all':roleMode,results:[]};tree=false;fold=false;hint=false;message='';s.role=roleFor(step());if(scenarios[n].packageGoal)s.page='pack';else if(scenarios[n].formStep)formLayer.openForms(scenarios[n].formStep);captureStepPage()
 }
 function catalogue(){
- return `<h1>Пройти сценарий</h1><p>Насосная станция · Армирование фундамента Ф-1 перед бетонированием</p>
- <div class="row">${btn('guided','С подсказками',solo?'':'active')}${btn('solo','Самостоятельно',solo?'active':'')}
- ${s.tour?btn('resume','Вернуться к текущему заданию'):''}</div>
- <p class="muted">Новый запуск загружает учебную ситуацию заново. Для продолжения с текущими документами используйте переход после завершения.</p>
- <div class="grid">${[10,0,1,2,3,4,5,6,7,8,9].map(n=>{
- const c=scenarios[n],list=[...new Set(c.path.map(a=>roles[roleFor(a)]))]
- return `<article><small>${c.id} · ${c.path.length} шаг. · ≈ ${Math.ceil(c.path.length/3)} мин</small><h2>${c.title}</h2><p>${list.join(' → ')}</p><p class="muted">${c.result}</p>${btn('run'+n,s.tour?.n===n?'Начать заново':s.done.includes(n)?'Пройдено · повторить':'Начать',n===10?'primary':'')}</article>`
- }).join('')}</div>`
+ const visible=scenarios.map((c,n)=>({c,n})).filter(({c})=>chosenRole===null||scenarioRoles(c).includes(chosenRole));
+ return '<h1>Пройти сценарий</h1><p>Насосная станция · учебные данные</p><div class="row">'+[null,...roleGroups].map(r=>'<span style="--role-color:'+ (r===null?'#64748b':roleColor(r))+'">'+btn('rolefilter:'+(r===null?'all':r),(r===null?'Все роли':roles[r])+' · '+scenarios.filter(c=>r===null||scenarioRoles(c).includes(r)).length,'role-filter '+(r===chosenRole?'active':''))+'</span>').join('')+'</div>'+
+ '<div class="row">'+btn('rolepath:all','Все роли · маршрут',roleMode==='all'?'active':'')+btn('rolepath:mine','Моя роль',roleMode==='mine'?'active':'',chosenRole===null)+btn('guided','С подсказками',solo?'':'active')+btn('solo','Самостоятельно',solo?'active':'')+(s.tour?btn('resume','Вернуться к текущему заданию'):'')+'</div>'+
+ '<p class="muted">Каждый запуск создаёт отдельный учебный контекст. Сохранённые документы не удаляются.</p><div class="role-catalog">'+visible.map(({c,n})=>'<article style="--role-color:'+ (chosenRole===null?'#64748b':roleColor(chosenRole))+'"><small>'+c.id+' · '+(scenarioRoles(c).length>1||c.path.some(a=>groupFor(roleFor(a))===null)?'Сквозной':'Локальный')+' · '+c.path.length+' шаг.'+(chosenRole===null?'':' · своих '+c.path.filter(a=>groupFor(roleFor(a))===chosenRole).length)+'</small><h2>'+esc(c.title)+'</h2><p>'+esc([...new Set(c.path.map(a=>actorName(roleFor(a),a)))].join(' → '))+'</p><p class="muted">'+esc(c.result)+'</p>'+ (c.formStep?'<small>'+esc(c.uc||'')+' · шаг '+esc(c.formStep)+' · '+esc(c.source||'Гипотеза')+'</small>':'')+btn('run'+n,workspace.done.includes(n)?'Пройдено · повторить':'Начать','primary')+((c.formStep&&!c.packageGoal||[0,8,10].includes(n)&&!s.version)&&!running()?btn('runkeep'+n,'В текущем контексте'):'')+'</article>').join('')+'</div><details><summary>Покрытие выходов схемы и открытые касания</summary>'+formLayer.coverageView()+'</details>';
 }
 function guide(){
  const t=s.tour,c=scenarios[t.n],a=step()
+ const selected=t.chosenRole??null, foreign=selected!==null&&groupFor(s.role)!==selected;
  if(fold)return btn('fold','«','primary')
  if(!a){
  const next={0:2,2:3,3:4,5:6,6:7}[t.n]
- return `<h2>${t.skip.length?'Есть пропущенные шаги':'Сценарий пройден'}</h2><p>${c.title}</p>
- <p>${t.skip.length?'Пропущены шаги '+t.skip.join(', '):c.result}</p>
- <p>Выполнено ${t.pos-t.skip.length} из ${c.path.length}</p>
- <p>ИН-00${s.id} · ${s.phase?'АОСР-001 v'+s.version+' · '+s.phase:'Открыта инспекция'}${s.included?' · ИД-КЖ-001':''}</p>
- <p>${[...new Set(c.path.map(k=>ft(tasks[k][2])))].join(', ')}</p>
+ return `<h2>${t.skip.length?'Сценарий завершён с имитацией':'Сценарий пройден'}</h2><p>${c.title}</p>
+ <p>${t.skip.length?'Имитированы системой шаги '+t.skip.join(', '):c.result}</p>
+ <p>Пользователем: ${t.pos-t.skip.length} · системой: ${t.skip.length} · всего: ${c.path.length}</p>
+ <p>${c.formStep?'Созданные / использованные записи доступны в реестре.':'ИН-00'+s.id+' · '+(s.phase?(s.form?.number||'АОСР')+' v'+s.version+' · '+s.phase:'Открыта инспекция')+(s.included?' · ИД-КЖ-001':'')}</p>
+ <p>${[...new Set(c.path.map(k=>tasks[k][2]!=null?ft(tasks[k][2]):'Связь с ФТ уточняется'))].join(', ')}</p>
  <p>Инспекции · ИД · ${c.path.includes('mat1')?'Поставки МТР':'Оформление'}</p>
  ${history()} ${btn('questions','Открытые вопросы')}
  ${next!==undefined&&!t.skip.length?btn('continue'+next,'Далее · '+scenarios[next].title,'primary'):''}
@@ -1392,45 +1437,58 @@ function guide(){
  const help=!t.solo||hint
  return `<div class="row"><strong>${c.id} · Шаг ${t.pos+1} из ${c.path.length}</strong>${btn('fold','Свернуть','push')}</div>
  <progress value="${t.pos}" max="${c.path.length}"></progress><h2>${c.title}</h2>
- <span class="tag">${roles[s.role]}</span>
- <div class="box"><h3>${help?title:'Задание'}</h3>${why}<p class="muted">${help?'Результат шага · '+(outcomes[a]||'Данные перенесены в акт'):''}</p></div>
- ${btn('hint','Показать элемент','primary')} ${btn('skip','Пропустить')}
+ <div class="role-context" style="--role-color:${roleColor(s.role)}"><small>Выбрана роль: ${selected===null?'Все роли':roles[selected]}</small><br><strong>Текущий участник: ${actorName(s.role,a)}</strong>${foreign?'<p>Чужой шаг. Можно изучить действие или имитировать результат.</p>':''}</div>
+ <div class="box"><h3>${help?title:'Задание'}</h3>${why}<p class="muted">${help?'Результат шага · '+(outcomes[a]||(c.formStep?'Запись открыта или зафиксирована в общем реестре':'Данные перенесены в акт')):''}</p></div>
+ ${btn('returnstep','К рабочему шагу')} ${btn('hint','Показать элемент','primary')} ${btn('skip','Имитировать шаг')}${foreign&&t.mode==='mine'?btn('skipforeign','Пропустить чужие шаги и вернуться к моей роли'):''}
  <div class="row">${btn('back','← Назад','',!t.pos)}${btn('repeat','Повторить шаг')}${btn('pause','Пауза')}</div>
- <details ${help?'open':''}><summary>Шаги сценария</summary><ol>${c.path.map((k,i)=>`<li class="${i===t.pos?'now':''}">${t.skip.includes(i+1)?'↷ ':i<t.pos?'✓ ':''}${tasks[k][0]}</li>`).join('')}</ol></details>
+ <details ${help?'open':''}><summary>Шаги сценария</summary><ol>${c.path.map((k,i)=>`<li class="${i===t.pos?'now':''}">${t.skip.includes(i+1)?'↷ Система · ':i<t.pos?'✓ Пользователь · ':''}${tasks[k][0]} <small>${actorName(roleFor(k),k)}</small></li>`).join('')}</ol></details>
  ${btn('analytics',t.analytics?'Скрыть аналитику':'Показать аналитику')}
- ${t.analytics?`<article><b>${ft(id)} · ${r[2]}</b><p>Шаги СМР · ${r[1]}</p><p>${r[3]}</p><p>Открыто · ${questions[r[4]]}</p>${btn('link'+r[1].split(' ')[0],'К процессу')}${btn('tab3','К требованиям')}</article>`:''}
+ ${t.analytics?(r?`<article><b>${ft(id)} · ${r[2]}</b><p>Шаги СМР · ${r[1]}</p><p>${r[3]}</p><p>Открыто · ${questions[r[4]]}</p>${btn('link'+r[1].split(' ')[0],'К процессу')}${btn('tab3','К требованиям')}</article>`:`<article><b>${esc(c.uc||'Кандидат ролевой операции')}</b><p>Связь с ФТ и полномочия требуют сверки. Источник: MODEL, шаг ${esc(c.formStep||'—')}.</p>${c.formStep?btn('link'+c.formStep,'К процессу'):''}${c.uc?'<p>Связанные концептуальные FT: '+esc((c.uc.match(/UC-\d\d/g)||[]).map(k=>ucTrace[k]||'Уточнить').join(' / '))+'</p>':''}</article>`):''}
  <div class="row">${btn('restart','Сначала')}${btn('catalog','Другой сценарий')}${btn('end','Выйти')}</div>
  <small>Учебные роли и условия переходов - гипотезы.</small>`
 }
 const outcomes={i125:'Открыта карточка ИН-00125',i127:'Видно, что принято 1,5 т',create:'Создан связанный черновик',save:'Черновик сохранён',check:'Заполнение проверено',send:'Акт поступил на проверку',reject:'Замечание связано с версией',fix:'Уточнены оси',approve:'Акт согласован',sign1:'Первая подпись',sign2:'Версия подписана',revise:'Новый черновик',view:'Открыт акт',include:'Закрыта позиция АОСР',submit:'Зафиксирован состав',audit:'Видны недостающие позиции'}
 function history(){
- return '<details><summary>История действий · '+s.log.length+'</summary>'+s.log.slice().reverse().map(([time,role,a,b,c])=>`<p><small>${time} · ${role}</small><br>${esc(a)}<br>${esc(b)} → ${esc(c)}</p>`).join('')+'</details>'
+ return '<details><summary>История действий · '+s.log.length+'</summary>'+s.log.slice().reverse().map(([time,role,a,b,c,origin])=>`<p><small>${time} · ${role} · ${origin||'Прежняя запись'}</small><br>${esc(a)}<br>${esc(b)} → ${esc(c)}</p>`).join('')+'</details>'
 }
 function registry(){
  return `<h1>Реестр инспекций</h1><p>Насосная станция · ООО «Подрядчик» · 11.12.2026</p>
  <div class="row"><input id="find" placeholder="Номер, работа, конструкция" aria-label="Искать инспекцию"><select id="result"><option value="">Все результаты</option>${[...new Set(inspections.map(i=>i[3]))].map(x=>'<option>'+x+'</option>').join('')}</select></div>
- ${table(['Инспекция','Работа','Фундамент','Результат','ИД'],inspections.map(([n,w,f,r])=>[btn('i'+n,'ИН-00'+n),w,f,s.retry&&n==='126'?'Повторно предъявлено':r,s.actId===n?btn('act','АОСР-001'):'—']))}`
+ ${table(['Инспекция','Работа','Фундамент','Результат','ИД'],inspections.map(([n,w,f,r])=>[btn('i'+n,'ИН-00'+n),w,f,s.retry&&n==='126'?'Повторно предъявлено':r,formLayer.registryAction(n)]))}`
 }
 function inspection(){
  const [n,w,f,r,volume,accepted]=inspect()
- const reason=s.version?'В пилоте один акт. Допустимая кратность требует решения.':n==='126'?'Требуется повторная проверка работ':n==='128'?'Осмотр ещё не проведён':!['125','127'].includes(n)?'Для этого предмета нет учебного шаблона':s.role?'Создание доступно инженеру ПТО':''
+ const existing=formLayer.inspectionAction(n)
  return `<h1>Инспекция ИН-00${n}</h1><span class="tag">${n==='126'&&s.retry?'Повторно предъявлено':r}</span>
- ${table(['Предмет','Данные инспекции'],[['Объект','Производственный комплекс · Насосная станция'],['Подрядчик','ООО «Подрядчик» · инженер ПТО'],['Контроль','Представитель строительного контроля заказчика'],['Работа',w+' · '+f],['БД КФО · КФО-'+n,'Предъявлено '+volume+' · принято '+accepted],['РД',s.role===5?'Доступ ограничен':n==='128'?'Чертёж уточняется':'001-КЖ · лист '+({123:5,124:13,126:14}[n]||12)+' · ред. 2'],['Замечания',n==='126'?'Устранить смещение арматуры':'Нет'],['Документы ИД',s.actId===n?btn('act','АОСР-001 · v'+s.version):'—']])}
- ${n==='126'&&!s.retry?btn('retry','Зафиксировать устранение и предъявить повторно'):''}
- ${btn('create','Создать АОСР','primary',!!reason)} ${reason?`<div class="notice">${reason}</div>`:''}
+ ${table(['Предмет','Данные инспекции'],[['Объект','Производственный комплекс · Насосная станция'],['Подрядчик','ООО «Подрядчик» · инженер ПТО'],['Контроль','Представитель строительного контроля заказчика'],['Работа',w+' · '+f],['БД КФО · КФО-'+n,'Предъявлено '+volume+' · принято '+accepted],['РД',s.role===5?'Доступ ограничен':n==='128'?'Чертёж уточняется':'001-КЖ · лист '+({123:5,124:13,126:14}[n]||12)+' · ред. 2'],['Замечания',n==='126'?'Устранить смещение арматуры':'Нет'],['Документы ИД',actForInspection(n)?btn('f:doc:'+actForInspection(n),s.records[actForInspection(n)]?.fields?.number||'АОСР'):'—']])}
+ ${n==='126'&&!s.retry?btn('retry','Зафиксировать устранение и предъявить повторно','',s.role!==0):''}
+ ${existing}
  <p class="muted">Условия доступности приняты для демонстрации.</p>`
 }
 function choices(title,source,prefix,items,current){
  return `<article><h3>${title}</h3>${s.sources?'<small>'+source+'</small>':''}<div class="row">${Object.entries(items).map(([k,v])=>btn(prefix+k,(Number(k)===current?'✓ ':'')+v,Number(k)===current?'active':'',!editable())).join('')}</div></article>`
 }
+function signMeta(side){
+ const f=s.form||{},k=side==='contractor'?1:0;
+ const meta=s.signatureMeta||(s.signatureMeta={});
+ return meta[side]||(meta[side]={person:f['r'+k+'Name']|| (side==='contractor'?'Иванов Андрей Сергеевич':'Смирнов Олег Петрович'),authority:f['r'+k+'Auth']|| (side==='contractor'?'П-01':'З-01'),date:f.date||'2026-12-11',from:'2026-09-01',to:'2026-12-31',scope:'Насосная станция',right:true,revoked:false})
+}
+function signGuard(side){const x=signMeta(side),f=s.form||{};const errors=[];if(!x.person||!x.authority||!x.date)errors.push('Укажите подписанта, полномочие и дату');if(!x.right||x.revoked)errors.push('Нет действующего полномочия');if(!x.from||!x.to||x.date<x.from||x.date>x.to)errors.push('Дата вне срока полномочия');if(f.end&&x.date<f.end)errors.push('Подпись раньше окончания работ');if(x.scope!=='Насосная станция')errors.push('Полномочие не распространяется на учебный объект');if(errors.length){message=errors.join(' · ');return false}return true}
+function signEvent(side){(s.signatureEvents||=[]).push({...clone(signMeta(side)),side,role:side==='contractor'?'Подрядчик':'Подписант заказчика · роль уточняется',docId:s.activeDoc,version:s.version,result:'Имитация подписи',origin:s.imitation?'system':'user'})}
+function signControls(){
+ const side=[0,2].includes(s.role)&&s.phase==='Согласован'?'contractor':s.role===3&&s.phase==='Частично подписан'?'customer':null;
+ const html=side?(()=>{const x=signMeta(side),input=(k,l,t='text')=>'<label class="ff">'+l+'<input type="'+t+'" data-sign-side="'+side+'" data-sign-field="'+k+'" value="'+esc(x[k])+'"></label>';return '<article><h3>Подписание версии · учебные полномочия</h3><div class="ff-grid">'+input('person','Подписант')+input('authority','Основание полномочий')+input('date','Дата подписи','date')+input('from','Действует с','date')+input('to','Действует до','date')+input('scope','Область полномочий')+'</div><label><input type="checkbox" data-sign-side="'+side+'" data-sign-field="right" '+(x.right?'checked':'')+'> Право подписи</label><label><input type="checkbox" data-sign-side="'+side+'" data-sign-field="revoked" '+(x.revoked?'checked':'')+'> Полномочие отозвано</label><small>Проверки демонстрационные; состав подписантов и реальный маршрут не согласованы.</small></article>'})():'';
+ return html+(s.signatureEvents?.length?'<details><summary>События подписания</summary>'+table(['Подписант','Версия','Дата / полномочие','Результат'],s.signatureEvents.map(x=>[esc(x.person+' · '+x.role),x.version,esc(x.date+' · '+x.authority),esc(x.result+' · '+x.origin)]))+'</details>':'')
+}
 function actions(){
  const controls=[]
  if(editable())controls.push(btn('save','Сохранить черновик'),btn('check','Проверить'),btn('send','Направить на проверку','primary',!s.checked))
  if(s.role===1&&s.phase==='На проверке')controls.push(btn('reject','Вернуть · уточнить оси 1–2'),btn('approve','Согласовать','primary'))
- if(s.role===2&&s.phase==='Согласован')controls.push(btn('sign1','Подписать за подрядчика','primary'))
- if(s.role===3&&s.phase==='Частично подписан')controls.push(btn('sign2','Подписать за заказчика','primary'))
- if(s.phase==='Подписан'&&!s.role)controls.push(btn('revise','Создать новую версию'),btn('include','Включить в комплект ИД','primary',s.included===s.version))
- return '<div class="row">'+controls.join('')+btn('view','Просмотр акта')+'</div>'
+ if([0,2].includes(s.role)&&s.phase==='Согласован')controls.push(btn('sign1','Подписать за подрядчика','primary'))
+ if(s.role===3&&s.phase==='Частично подписан')controls.push(btn('sign2','Подписать за заказчика (имитация)','primary'))
+ if(!running()&&s.role===0&&s.phase==='Частично подписан')controls.push(btn('external-sign','Имитировать получение подписи заказчика'))
+ if(s.phase==='Подписан'&&!s.role)controls.push(btn('revise','Создать новую версию'),btn('include','Включить в комплект ИД','primary',s.packItems[s.activeDoc]?.version===s.version))
+ return signControls()+'<div class="row">'+controls.join('')+btn('view','Просмотр акта')+'</div>'
 }
 function act(){
  const i=inspections.find(x=>x[0]===s.actId)
@@ -1453,8 +1511,8 @@ function act(){
  ${actions()}${s.versions.map((v,i)=>btn('old'+i,'Версия '+v.v+' · '+v.phase)).join(' ')}${history()}`
 }
 function quality(v){
- const docs=v.cert==null?[]:['№'+(124+v.cert),...Array.from({length:v.extra},(_,i)=>'ДК-'+(301+i))]
- return (docs.length>5?'Реестр РК-001 · v'+v.v+' · ': 'Документы качества · ')+(docs.join(', ')||'не приложены')
+ const links=v.formLinks||(v===s?formLayer.savedRefs():null);const docs=links?links.filter(x=>x.type==="quality"&&x.app).map(x=>x.title):v.cert==null?[]:["№"+(124+v.cert),...Array.from({length:v.extra},(_,i)=>"ДК-"+(301+i))];
+ return (docs.length>5?"Реестр РК-001 · учебное правило >5 · ":"Документы качества · ")+(docs.join(", ")||"не приложены")
 }
 function paper(v){
  const i=inspections.find(x=>x[0]===v.id)
@@ -1468,15 +1526,58 @@ function paper(v){
  <p>${v.phase} · Имитация ЭП · ${v.signs.join(', ')||'нет подписей'}</p></div>
  ${btn('act','К реквизитам и источникам')} ${v.v===s.version?actions():''}`
 }
+function preparePack(kind){
+ const go=a=>{s.role=roleFor(a);if(!apply(a))throw Error('Не удалось подготовить комплект: '+a)};
+ if(kind==='plan')return;
+ for(const a of scenarios[10].path.slice(0,kind==='submit'?20:21))go(a);
+ if(kind==='return'||kind==='submit')return;
+ go('i123');go('create');
+ Object.assign(formLayer.primaryForm(),{p2:'001-КЖ · лист 5 · ред. 2',p3:'Бетон · учебный источник',p4:'Протокол контроля · условный',p6:'РД / применимые НТД уточняются',p7:'Армирование'});
+ for(const a of ['save','check','send','approve','sign1','sign2','include','submit'])go(a);
+ if(kind==='transfer'){s.role=4;if(!packageOperation('packaccept'))throw Error('Не подготовлено решение по комплекту')}
+}
+function packageOperation(a){
+ const p=s.snapshots.at(-1);
+ if(a==='packplan'){
+  if(s.role!==0)return false;const title=(s.planContext??'Насосная станция / Ф-1 · КЖ').trim();
+  if(!title){message='Укажите контекст комплекта';return false}
+  s.packPlan={context:title,source:s.planSource||'Учебный перечень КЖ, ред. 1',date:new Date().toISOString(),origin:s.imitation?'system':'user',positions:packCoverage(s.packItems).map(x=>({name:x.name,basis:x.basis}))};message='Состав зафиксирован; применимость учебная';return true
+ }
+ if(a==='packreturn'||a==='packaccept'){
+  if(s.role!==4||!p?.items||s.packDecisions.some(x=>x.presentation===p.id))return false;
+  const accept=a==='packaccept';if(accept&&!packCoverage(p.items).every(x=>x.ok)){message='Учебный состав не полный';return false}
+  const comment=s.packComment||(s.imitation&&!accept?'Учебный результат: требуется дополнить комплект':'');
+  if(!accept&&!comment.trim()){message='Укажите основание возврата.';return false}
+  const d={presentation:p.id,result:accept?'Принят':'Возвращён',comment,date:new Date().toISOString(),role:roles[4],items:clone(p.items),origin:s.imitation?'system':'user'};
+  s.packDecisions.push(d);s.packComment='';formLayer.eventRecord('decision:'+p.id,accept?'19~1~0':'19~0~0',d.result,d.comment,p.id,d.origin);return true
+ }
+ if(a==='packtransfer'){
+  const d=s.packDecisions.find(x=>x.presentation===p?.id&&x.result==='Принят'),recipient=(s.packRecipient??'Эксплуатирующая организация').trim();if(s.role!==4||!d||!recipient)return false;
+  if(s.transfers.some(x=>x.presentation===p.id&&x.recipient===recipient)){message='Отправка уже зарегистрирована';return false}
+  const x={id:'TR-'+(s.transfers.length+1),presentation:p.id,recipient,status:'Отправлено · имитация',date:new Date().toISOString(),items:clone(p.items),origin:s.imitation?'system':'user'};s.transfers.push(x);formLayer.eventRecord('transfer:'+x.id,'29~0~0',x.status,recipient,p.id,x.origin);message='Факт отправки зафиксирован; получение не подтверждено.';return true
+ }
+ return false
+}
+function packCoverage(items){
+ const all=Object.values(items||{}),act125=all.find(x=>x.snapshot?.id==='125'),act127=all.find(x=>x.snapshot?.id==='127'),act123=all.find(x=>x.snapshot?.id==='123'),arm=act125||act127;
+ const geo=all.some(x=>x.type==='scheme'&&(x.id==='geo'||x.snapshot?.fields?.number==='ИС-07'))|| (Array.isArray(arm?.snapshot?.formLinks)?arm.snapshot.formLinks.some(x=>x.record==='geo'&&x.app):!!arm?.snapshot?.geo);
+ return [{name:'АОСР · армирование Ф-1',basis:'Принятый объём 2,5 т',state:act125?'Есть':act127?'Частично: 1,5 из 2,5 т':'Нет',ok:!!act125,id:arm?.id},{name:'ИС-07',basis:'Схема Ф-1 · приложение',state:geo?'Есть':'Нет',ok:geo,id:all.find(x=>x.id==='geo')?.id},{name:'АОСР · бетонная подготовка Ф-1',basis:'Отдельная работа, 12 м³',state:act123?'Есть':'Нет',ok:!!act123,id:act123?.id}];
+}
 function pack(){
- return `<h1>ИД-КЖ-001 · Том 1</h1><p>Насосная станция / Ф-1 · Учебный перечень КЖ, ред. 1</p>
- ${table(['Позиция','Основание','Состояние'],[['АОСР · армирование','Принятая часть',s.included?btn('included','Подписан · v'+s.included):'Нет акта'],['ИС-07','Приложение к акту',s.included?'В составе акта':'Ожидается'],['АОСР · бетонная подготовка','Отдельная работа','Отсутствует']])}
- <b>Комплектность · ${s.included?2:0} из 3 · к итоговой приёмке не готов</b>
- <p>Предварительные предъявления · ${s.snapshots.map((v,i)=>'№'+(i+1)+' · акт v'+v).join(', ')||'нет'}</p>
- ${!s.role&&s.included?btn('submit','Предъявить для предварительной проверки','primary'):''}
- ${s.role===4?btn('audit','Проверить комплектность','primary'):''}
- ${s.audit?'<div class="notice">Не хватает АОСР на бетонную подготовку.'+(!s.included?' Также нужны акт армирования и схема.':'')+'</div>':''}
- ${history()}`
+ const all=Object.values(s.packItems||{}),c=packCoverage(s.packItems),last=s.snapshots.at(-1),decision=s.packDecisions?.find(x=>x.presentation===last?.id),review=last?.items?packCoverage(last.items):null;
+ return '<h1>ИД-КЖ-001 · Том 1</h1><p>Насосная станция / Ф-1 · Учебный перечень КЖ, ред. 1. Состав и критерии — гипотеза.</p>'+
+ table(['Позиция','Основание','Состояние'],c.map(x=>[x.name,x.basis,x.id?btn('f:packdoc:'+x.id,x.state):x.state]))+
+ '<b>Комплектность · '+c.filter(x=>x.ok).length+' из '+c.length+' · '+(c.every(x=>x.ok)?'Состав полный по учебному правилу; решение о приёмке отдельно':'к итоговой приёмке не готов')+'</b>'+
+ (!s.role?'<article><h3>Определение состава · UC-05</h3><label>Контекст<input id="plan-context" value="'+esc(s.planContext??s.packPlan?.context??'Насосная станция / Ф-1 · КЖ')+'"></label><label>Основание<select id="plan-source"><option value="">Учебный перечень КЖ, ред. 1</option>'+Object.values(s.records).filter(r=>r.code==='1'&&r.type==='register'&&r.final).map(r=>'<option value="'+esc(r.key+' · v'+r.version)+'" '+(s.planSource===r.key+' · v'+r.version?'selected':'')+'>'+esc(r.fields.number+' · v'+r.version)+'</option>').join('')+'</select></label>'+btn('packplan','Зафиксировать применимый состав')+'<p class="muted">Правила трёх позиций — учебные; не утверждённая применимость ПСД.</p>'+(s.packPlan?'<p>Сохранено: '+esc(s.packPlan.context+' · '+s.packPlan.source)+'</p>':'')+'</article>':'')+
+ '<h3>Экземпляры и версии в составе</h3>'+table(['Документ','Версия','Действие'],all.map(x=>[esc(x.snapshot?.form?.number||x.snapshot?.fields?.number||s.records[x.id]?.fields?.number||x.id),x.version,btn('f:packdoc:'+x.id,'Открыть включённую версию')+(!s.role?btn('f:packremove:'+x.id,'Исключить'):'')]))+
+ (!s.role&&all.length?btn('submit','Предъявить для предварительной проверки','primary'):'')+
+ '<h3>Предъявления</h3>'+s.snapshots.map((x,i)=>'<p>'+esc(typeof x==='object'?x.id+' · '+x.date+' · '+x.recipient+' · '+Object.keys(x.items||{}).length+' экз.':'Прежнее предъявление №'+(i+1)+' · акт v'+x)+'</p>').join('')+
+ (s.role===4?btn('audit','Проверить комплектность','primary'):'')+
+ (s.audit?'<article><h3>Результат оценки</h3>'+table(['Позиция','Состояние'],(s.auditResult||review||c).map(x=>[x.name,x.state]))+'<p>Оценка не означает приёмку.</p></article>':'')+
+ (s.role===4&&review&&!decision?'<article><h3>Решение по предъявлению '+esc(last.id)+'</h3><label>Замечание / основание<textarea id="pack-comment">'+esc(s.packComment||'')+'</textarea></label>'+btn('packreturn','Вернуть на доработку')+btn('packaccept','Принять состав (учебное решение)','primary',!review.every(x=>x.ok))+'</article>':'')+
+ (s.packDecisions||[]).map(x=>'<p>'+esc(x.presentation+' · '+x.result+' · '+x.comment)+'</p>').join('')+
+ (s.role===4&&decision?.result==='Принят'?'<article><h3>Передача проверенного состава ПКИД</h3><label>Адресат<input id="pack-recipient" value="'+esc(s.packRecipient||'Эксплуатирующая организация')+'"></label>'+btn('packtransfer','Зафиксировать отправку (имитация)')+'<p class="muted">Учебная фиксация отправки ПКИД. Последующая приёмка, совместный акт передачи и постоянное хранение требуют отдельных оснований (шаги 19.3, 29.1–29.4).</p></article>':'')+
+ (s.transfers||[]).map(x=>'<p>'+esc(x.id+' · '+x.presentation+' · '+x.recipient+' · '+x.status)+'</p>').join('')+history();
 }
 function processView(){
  return `<h1>${areaName()}</h1>
@@ -1485,11 +1586,11 @@ function processView(){
  ${btn('mute','Приглушить остальные') } ${btn('hide','Скрыть остальные')} ${btn('clear','Снять выделение')}
  ${MODEL.steps.filter(x=>links[s.area].split(' ').includes(x.code)).map(x=>`<article><h2>${esc(x.code+' · '+x.title)}</h2><p>${esc(x.actor)}</p>
  ${(substeps[x.code]||[]).map(k=>x.action.split('\n').find(line=>line.startsWith(k+'.'))).filter(Boolean).map(line=>'<p>'+esc(line)+'</p>').join('')}
- <div class="row">${rules.filter(r=>r[1].split(' ').includes(x.code)).map(r=>btn('req'+r[0],ft(r[0]))).join('')}</div><details><summary>Действия, входы и результаты</summary><div style="white-space:pre-line">${esc([x.input,x.action,x.output].join('\n'))}</div></details>${btn('link'+x.code,'Открыть на схеме')}</article>`).join('')}
+ <div class="row">${rules.filter(r=>r[1].split(' ').includes(x.code)).map(r=>btn('req'+r[0],ft(r[0]))).join('')}</div><details><summary>Действия, входы и результаты</summary><div style="white-space:pre-line">${esc([x.input,x.action,x.output].join('\n'))}</div></details>${btn('link'+x.code,'Открыть на схеме')} ${btn('f:step:'+x.code,'Документы и результаты шага','primary')}</article>`).join('')}
  <p>Пользователь выбирает основание и подтверждает сведения. Система переносит реквизиты и сверяет связи. Фактический осмотр и выпуск исходной РД проходят вне прототипа.</p>`
 }
 function requirements(){
- return `<h1>Требования к пилоту</h1><p>ФТ v0.1 · функциональные типы FT01–FT07 учитываются отдельно</p>
+ return `<h1>Требования к пилоту</h1><p>Существующие локальные ID требований пилота сохранены. Связи с концептуальными UC v0.3 — отдельный аналитический слой; не считать совпадающие номера доказательством тождества требований.</p>
  ${btn('questions','Только вопросы')} ${btn('hyp','Гипотезы')} ${btn('all','Все')}
  ${s.filter==='questions'?'':rules.filter(r=>typeof s.filter==='number'?s.filter===r[0]:s.filter!=='hyp'||![2,18].includes(r[0])).map(([n,l,title,test,q])=>`<article><small>${ft(n)} · ${[2,18].includes(n)?'Подтверждено постановкой':'Гипотеза'} · Требуется обследование</small><h2>${title}</h2><p>Проверка · ${test}</p><p>Открыто · ${questions[q]}</p>${l.split(' ').map(k=>btn('link'+k,'Шаг '+k)).join(' ')} ${btn('tab1','Сценарии АОСР')}</article>`).join('')}
  <h2>Открытые вопросы</h2><ol>${questions.map(q=>'<li>'+q+'</li>').join('')}</ol>`
@@ -1502,16 +1603,18 @@ function menu(){
 function draw(){
  if(s.width)modal.style.setProperty('--width',s.width+'px')
  const t=s.tour,show=t&&!t.paused&&s.tab===2&&!s.catalog
- const screens={list:registry,inspection,act,pack,preview:()=>paper(snapshot()),old:()=>paper(s.versions[s.old])}
+ const screens={list:registry,inspection,act,pack,preview:()=>paper(snapshot()),old:()=>paper(s.versions[s.old]),packversion:()=>paper(s.packItems[s.packDoc].snapshot)+btn('pack','К комплекту'),packrecord:()=>formLayer.packRecordView(s.packRecord)+btn('pack','К комплекту'),sourceversion:formLayer.sourceVersionView,forms:formLayer.formsScreen}
  const tabs=['Процесс','Сценарии','Прототип','Требования']
- const top=`<header><strong>СИД</strong>${btn('tree','☰ Функции')}${btn('scheme','Схема СМР')}${btn('delta','Анализ документов')}${btn('catalog','Пройти сценарий','primary')}${t?.paused?btn('resume','Продолжить'):''}
+ const top=`<header><strong>СИД</strong>${btn('tree','☰ Функции')}${btn('scheme','Схема СМР')}${btn('delta','Анализ документов')}${btn('f:all','Документы по шагам')}${btn('catalog','Пройти сценарий','primary')}${t?.paused?btn('resume','Продолжить'):''}
  ${btn('reset','Сброс','push')}${btn('full','Развернуть')}${btn('close','Закрыть ×')}</header>`
- const tools=`<div class="row">${btn('list','Инспекции')}${s.version?btn('act','АОСР-001'):''}${btn('pack','Комплект ИД')}
- <select id="role" class="push" aria-label="Учебная роль" ${running()?'disabled':''}>${roles.map((x,i)=>`<option value="${i}" ${s.role===i?'selected':''}>${x}</option>`).join('')}</select></div>`
+ modal.style.setProperty('--role-color',roleColor(s.role))
+ const tools=`<div class="row">${btn('list','Инспекции')}${btn('f:primary',s.version?'Открыть '+(s.form?.number||'АОСР'):'Создать АОСР','primary')}${btn('f:records','Реестр документов')}${btn('pack','Комплект ИД')}
+ <select id="role" class="push" aria-label="Учебная роль" ${running()?'disabled':''}>${roleGroups.map(i=>`<option value="${i}" ${groupFor(s.role)===i?'selected':''}>${roles[i]}</option>`).join('')}${s.role===3?'<option selected disabled>Подписант заказчика · роль уточняется</option>':''}</select></div>`
  modal.innerHTML=top+`<div class="layout">${tree?menu():''}<main>
  <small>Демонстрационные данные · ${areaName()} · ${s.area===14?'Пилот АОСР':'Предварительные связи'}</small>
  <nav>${tabs.map((x,i)=>btn('tab'+i,x,i===s.tab?'active':'')).join('')}</nav>
- ${s.tab===2&&!s.catalog?tools:''}<output aria-live="polite">${esc(message)}</output>
+ <div class="role-context" style="--role-color:${roleColor(s.role)}"><small>Контекст: ${workspace.active==='free'?'Свободный режим':esc(workspace.active)} · выбранная роль: ${s.tour?.chosenRole!=null?roles[s.tour.chosenRole]:'Все роли'}</small><br><strong>Активный участник: ${actorName(s.role,step())}</strong><div class="row"><label>Учебный контекст <select id="workspace">${[...new Set(['free',...Object.keys(workspace.items),workspace.active])].map(k=>'<option value="'+esc(k)+'" '+(k===workspace.active?'selected':'')+'>'+esc(k==='free'?'Свободный режим':k)+'</option>').join('')}</select></label>${!running()&&groupFor(s.role)===0?btn('orgcontext',s.role===5?'Организация: другой подрядчик':'Организация: свой подрядчик'):''}</div></div>
+ ${s.tab===2&&!s.catalog?tools:''}${storageNotice?'<div class="notice" role="status">'+esc(storageNotice)+'</div>':''}<output aria-live="polite">${esc(message)}</output>
  ${s.catalog||s.tab===1?catalogue():s.tab===0?processView():s.tab===3?requirements():screens[s.page]()}
  ${s.area===14&&s.tab===2?'<details><summary>Функции формирования ИД</summary>'+functions.map((x,i)=>btn('func'+i,x)).join(' ')+'</details>':''}
  </main>${show?'<section class="'+(fold?'fold':'')+'">'+guide()+(fold?'':'<label>Ширина панели <input type="range" min="260" max="490" id="width" value="'+(s.width||335)+'"></label>')+'</section>':''}</div>`
@@ -1547,17 +1650,18 @@ function wrong(a){
  return tasks[step()][1]
 }
 function advance(skip){
- const t=s.tour,a=step(),copy={...s,tour:null}
- t.history.push(JSON.stringify(copy))
- if(skip)t.skip.push(t.pos+1)
- if(!apply(a)){t.history.pop();if(skip)t.skip.pop();return}
- t.pos++;hint=false
- if(step()){
- const newRole=roleFor(step())
- if(newRole!==s.role)message=outcomes[a]+'. Следующее действие выполняет '+roles[newRole]+'.'
- s.role=newRole
- }else if(!t.skip.length&&!s.done.includes(t.n))s.done.push(t.n)
+ const t=s.tour,a=step();if(!t||!a)return false
+ const p=t.stepPage;if(p&&(a==='create'&&s.id!==p.id||a.startsWith('gfinish:')&&s.recordId!==p.recordId||p.activeDoc&&s.activeDoc!==p.activeDoc)){message='Открыт другой экземпляр. Вернитесь к рабочему шагу.';return false}
+ if(skip&&p&&!returnStepPage()){message='Не удалось восстановить рабочий контекст';return false}
+ const copy={...s,tour:null};t.history.push(JSON.stringify(copy));if(skip)s.imitation=true;
+ const ok=apply(a);delete s.imitation;if(!ok){t.history.pop();return false}
+ if(skip)t.skip.push(t.pos+1);(t.results||=[]).push({step:t.pos+1,action:a,role:actorName(s.role,a),origin:skip?'system':'user'});t.pos++;hint=false;
+ if(step()){const newRole=roleFor(step());if(newRole!==s.role)message=(outcomes[a]||tasks[a][0])+'. Следующее действие выполняет '+actorName(newRole,step())+'.';s.role=newRole}
+ else {if(!s.done.includes(t.n))s.done.push(t.n);if(t.chosenRole!=null)s.role=t.chosenRole}
+ captureStepPage();return true
 }
+function skipForeign(){const t=s.tour;if(!t||t.chosenRole==null||t.mode!=='mine')return false;let n=0;while(step()&&groupFor(roleFor(step()))!==t.chosenRole){if(!advance(true)){message='Имитация остановлена: недопустимый переход.';return false}n++}message='Системой имитировано шагов: '+n;return n>0}
+
 function handle(a){
  message=''
  const t=s.tour,n=Number(a.match(/\d+$/)?.[0])
@@ -1574,49 +1678,62 @@ function handle(a){
  else if(a.startsWith('tab')){s.tab=n;s.catalog=false;s.filter='all'}
  else if(['questions','all','hyp'].includes(a)){s.tab=3;s.filter=a;s.catalog=false}
  else if(a==='catalog'){s.catalog=true;s.tab=1}
+ else if(a.startsWith('rolefilter:')){chosenRole=a.endsWith('all')?null:Number(a.slice(11));if(chosenRole===null)roleMode='all'}
+ else if(a.startsWith('rolepath:'))roleMode=a.slice(9)==='mine'&&chosenRole!==null?'mine':'all'
+ else if(a==='orgcontext'){if(!running()&&groupFor(s.role)===0)s.role=s.role===5?0:5}
+ else if(a==='external-sign'){if(!running()&&s.role===0&&s.phase==='Частично подписан'){s.role=3;s.imitation=true;const ok=apply('sign2');delete s.imitation;s.role=0;message=ok?'Подпись заказчика получена (имитация)':'Подписание недоступно'}}
  else if(a==='solo'||a==='guided')solo=a==='solo'
  else if(a.startsWith('run')||a==='restart'||a.startsWith('continue')){
-  const carry=a.startsWith('continue')
-  if(!carry&&s.version&&!confirm('Загрузить исходные данные задания вместо текущего примера?'))return
+  const carry=a.startsWith('continue')||a.startsWith('runkeep')
+  // Новый запуск сохраняет предыдущий контекст.
   start(a==='restart'?t.n:n,carry);s.catalog=false
  }else if(a==='reset'){
  if(!confirm('Сбросить только демонстрационные данные СИД?'))return
- s=fresh();tree=true;highlight('clear')
+ s=fresh();workspace.items[workspace.active]=s;tree=true;highlight('clear')
  }else if(a==='fold')fold=!fold
  else if(a==='analytics')t.analytics=!t.analytics
- else if(a==='hint'||a==='repeat'){hint=true;fold=false}
- else if(a==='pause'){t.paused=true;t.resume=JSON.stringify({...s,tour:null});message='Пауза. При продолжении восстановится состояние задания.'}
+ else if(a==='returnstep'){if(!returnStepPage())message='Рабочий экран ещё не зафиксирован'}
+ else if(a==='hint'||a==='repeat'){returnStepPage();hint=true;fold=false}
+ else if(a==='pause'){t.paused=true;t.resumePage=t.stepPage||{page:s.page,tab:s.tab,recordId:s.recordId,formStep:s.formStep,recordList:s.recordList};message='Пауза. Текущие записи сохраняются; при продолжении откроется экран задания.'}
  else if(a==='resume'){
- if(t.resume)Object.assign(s,JSON.parse(t.resume),{tour:t})
- t.paused=false;delete t.resume;s.tab=2;s.catalog=false
- }else if(a==='end'){s.tour=null;tree=true}
+ if(!t)return;if(t.stepPage)returnStepPage();else if(t.resumePage)Object.assign(s,t.resumePage);else if(t.resume){const prior=JSON.parse(t.resume);for(const k of ['page','recordId','formStep','recordList'])if(k in prior)s[k]=prior[k]}
+ t.paused=false;delete t.resume;delete t.resumePage;s.tab=2;s.catalog=false;if(step())s.role=roleFor(step())
+ }else if(a==='end'){s.tour=null;tree=true;if(s.role===2||s.role===3)s.role=s.role===2?0:(chosenRole??0)}
  else if(a==='back'&&t.pos){
- s=JSON.parse(t.history.pop());t.pos--;t.skip=t.skip.filter(i=>i<=t.pos);s.tour=t
+ workspace.items['undo-'+(++workspace.seq)+'-'+scenarios[t.n].id]=clone(s);s=JSON.parse(t.history.pop());t.pos--;t.skip=t.skip.filter(i=>i<=t.pos);t.results=(t.results||[]).filter(r=>r.step<=t.pos);s.tour=t;captureStepPage()
  }else if(a==='skip'){
- advance(true);message='Шаг пропущен. Для продолжения подставлен учебный результат.'
- }else if(a==='sources')s.sources=!s.sources
+ if(advance(true))message='Учебный результат подставлен системой.';else message='Не удалось имитировать шаг: проверьте состояние и реквизиты.'
+ }else if(a==='skipforeign'){skipForeign()}
+ else if(a==='sources')s.sources=!s.sources
  else if(running()){
  if(step()===a)advance(false)
+ else if(['list','act','pack'].includes(a)){s.page=a==='act'&&!s.version?'list':a;if(a==='act'&&s.version)s.id=s.actId}
+ else if(a==='view'&&s.version){s.page='preview';s.id=s.actId}
+ else if(/^i\d+$/.test(a)&&inspections.some(x=>x[0]===a.slice(1))){s.id=a.slice(1);s.page='inspection'}
+ else if(a.startsWith('old')&&s.versions[n]){s.old=n;s.page='old'}
  else{message='Подсказка задания · '+wrong(a);const o=$('output');o.textContent=message;o.scrollIntoView({block:'center'});return}
- }else if(['list','act','pack'].includes(a)){s.page=a;if(a==='act')s.id=s.actId}
- else if(a==='retry'){s.retry=true;log('Повторное предъявление Ф-3','Замечания')}
- else if(a==='newrd'){s.rd=3;message='Первоначальная связь сохранена'}
- else if(a==='included'){s.old=s.versions.findIndex(v=>v.v===s.included);s.page=s.old<0?'preview':'old';s.id=s.actId}
- else if(a.startsWith('old')){s.old=n;s.page='old'}
+ }else if(['list','act','pack'].includes(a)){s.page=a==='act'&&!s.version?'list':a;if(a==='act'&&s.version)s.id=s.actId}
+ else if(a==='retry'){if(s.role!==0){message='Повторное предъявление выполняет подрядчик'}else{s.retry=true;log('Повторное предъявление Ф-3','Замечания')}}
+ else if(a==='newrd'){if(s.role===5)message='Доступ к РД ограничен';else{s.rd=3;formLayer.seedSources();message='Первоначальная связь сохранена'}}
+ else if(a==='included'){const id=s.activeDoc;if(s.packItems[id]){s.packDoc=id;s.page='packversion'}else{s.old=s.versions.findIndex(v=>v.v===s.included);s.page=s.old<0?'preview':'old';s.id=s.actId}}
+ else if(a.startsWith('old')&&s.versions[n]){s.old=n;s.page='old'}
  else if(!apply(a))message='Действие недоступно для текущей роли или состояния'
  draw()
 }
 modal.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(b)handle(b.dataset.a)})
 modal.addEventListener('input',e=>{
  const el=e.target
+ if(el.dataset?.signField){const side=el.dataset.signSide;if(side==='contractor'&&[0,2].includes(s.role)&&s.phase==='Согласован'||side==='customer'&&s.role===3&&s.phase==='Частично подписан')signMeta(side)[el.dataset.signField]=el.type==='checkbox'?el.checked:el.value;remember();return}
  if(el.id==='width'){s.width=Number(el.value);modal.style.setProperty('--width',s.width+'px')}
+ if(el.id==='plan-context')s.planContext=el.value;if(el.id==='plan-source')s.planSource=el.value;
+ if(el.id==='pack-comment')s.packComment=el.value;if(el.id==='pack-recipient')s.packRecipient=el.value;
  if(el.id==='note'){s.note=el.value;s.saved=s.checked=false;const send=$('[data-a="send"]');if(send)send.disabled=true}
  if(el.id==='find'||el.id==='result'){
  for(const row of ui.querySelectorAll('tbody tr'))row.hidden=!row.textContent.toLowerCase().includes($('#find').value.toLowerCase())||!row.textContent.includes($('#result').value)
  }
  remember()
 })
-modal.addEventListener('change',e=>{if(e.target.id==='role'){s.role=Number(e.target.value);draw()}})
+modal.addEventListener('change',e=>{if(e.target.id==='role'&&!running()){s.role=Number(e.target.value);draw()}if(e.target.id==='workspace'&&switchWorkspace(e.target.value))draw()})
 function show(){if(!modal.open)modal.showModal();draw()}
 function entry(parent,label,open){
  if(!parent)return
@@ -1632,6 +1749,7 @@ function related(code,origin=''){
  show()
 }
 entry(document.querySelector('#sidIdFilter'),'Функции шага',()=>related(MODEL.steps[state.index].code))
+entry(document.querySelector('#sidIdFilter'),'Документы и результаты шага',()=>{formLayer.openForms(MODEL.steps[state.index].code);show()})
 const delta=document.querySelector('#sidDelta08')
 function connect(){
  for(const row of delta.querySelectorAll('.sd08-occ')){
@@ -1640,6 +1758,404 @@ function connect(){
  }
 }
 if(delta){new MutationObserver(connect).observe(delta,{childList:true,subtree:true});connect()}
+const formLayer=(function installForms(api){
+ const S=api.state,E=api.esc,B=api.btn,clone=x=>JSON.parse(JSON.stringify(x));
+ const F=(k,l,o="",t="long")=>[k,l,o,t];
+ const org=(k,label)=>[
+  F(k,label,"Организации / участники"),
+  F(k+"Ogrn","ОГРН","Реквизиты организации","text"),F(k+"Inn","ИНН","Реквизиты организации","text"),
+  F(k+"Address","Адрес организации","Реквизиты организации"),F(k+"Contacts","Телефон / факс / контакты","Реквизиты организации","text"),
+  F(k+"Sro","Сведения о СРО при применимости","Реквизиты организации · не подтверждены")
+ ];
+ const head=[F("number","Номер документа","СИД · идентификатор экземпляра","id"),F("date","Дата составления","Дата документа, не дата подписи","date"),F("project","Объект капитального строительства","БД КФО · титул / карточка объекта"),F("address","Строительный или почтовый адрес","Карточка объекта · источник уточняется"),F("title","Титул / контекст работ","БД КФО · применимость уточняется","text"),
+ ...org("owner","Застройщик / технический заказчик / иное применимое лицо"),...org("builder","Лицо, осуществляющее строительство"),...org("designer","Лицо, осуществляющее подготовку проектной документации"),...org("executor","Лицо, выполнившее работы")];
+ const people=["Представитель застройщика / технического заказчика по вопросам строительного контроля","Представитель лица, осуществляющего строительство","Представитель лица, осуществляющего строительство, по вопросам строительного контроля","Представитель лица, осуществляющего подготовку проектной документации (при привлечении)","Представитель лица, выполнившего освидетельствуемые работы","Представитель организации, осуществляющей эксплуатацию сетей (при применимости)"];
+ const personFields=(count=5,type="aosr")=>people.slice(0,count).map((role,i)=>[i===4&&["geo","axes"].includes(type)?"Представитель лица, выполнившего геодезические работы (при привлечении)":role,[
+ F("r"+i+"Name","ФИО","Участники / ручной ввод","text"),F("r"+i+"Position","Должность","Участники","text"),F("r"+i+"Org","Организация","Участники","text"),F("r"+i+"Auth","Документ о полномочиях: номер, дата, срок действия","ОРД / полномочия"),F("r"+i+"Nrs","НРС и дополнительные реквизиты при применимости","Участники · применимость уточняется","text")
+ ]]);
+ const dates=[F("start","Дата начала работ","Инспекция / БД КФО / ОЖР","date"),F("end","Дата окончания работ","Инспекция / БД КФО / ОЖР","date")];
+ const tail=[F("extra","Дополнительные сведения","Ручной ввод"),F("copies","Количество бумажных экземпляров / электронный документ","Формат ведения ИД","text"),F("apps","Дополнительные приложения (не включённые в структурированный перечень)","Ручной ввод"),F("filename","Имя файла акта (необязательно; имитация учёта, без загрузки)","Ручной ввод","text")];
+ const rd=F("p2","2. Проектная / рабочая документация","РД · шифр, редакция, листы, разработчик");
+ const aosr=[F("p1","1. Предъявленные скрытые работы","Инспекция / БД КФО · принятая часть"),rd,F("p3","3. Материалы, изделия и документы качества","Партии МТР / документы качества"),F("p4","4. Документы, подтверждающие соответствие работ","Схемы, контроль, обследования и испытания"),...dates,F("p6","6. Соответствие проектным и нормативным требованиям","РД / НТД"),F("p7","7. Последующие работы","РД / ППР / ручное подтверждение")];
+ const aosk=[F("p1","1. Предъявленные строительные конструкции","Инспекция / БД КФО"),rd,F("p3","3. Освидетельствованные скрытые работы и реквизиты АОСР","Связанные акты"),F("p4","4. Материалы и документы качества, если не приведены в АОСР","МТР / АОСР"),F("p5a","5а. Исполнительные геодезические схемы и чертежи","Связанные документы"),F("p5b","5б. Экспертизы, обследования, лабораторные и иные испытания","Протоколы"),F("p6","6. Испытания и опробования","Протоколы"),...dates,F("concrete","Дата бетонирования, если применимо","БД КФО / журнал","date"),F("p8","8. Соответствие требованиям","РД / НТД"),F("p9a","9а. Использование по назначению","Решение"),F("p9b","9б. Допустимое нагружение, %","Решение / РД"),F("p9c","9в. Условия полного нагружения","Решение / РД"),F("p9d","9г. Последующие работы","Решение / РД")];
+ const aousito=[F("p1","1. Предъявленные участки сети","Инспекция / БД КФО"),rd,F("p3","3. Технические условия подключения: номер, дата, выдавшая организация, срок","ТУ"),F("p4","4. Освидетельствованные скрытые работы и реквизиты актов","АОСР"),F("p5","5. Материалы и документы качества, если не приведены в АОСР","МТР"),F("p6a","6а. Исполнительные схемы, чертежи, профили","Связанные документы"),F("p6b","6б. Экспертизы, обследования и испытания","Протоколы"),F("p6c","6в. Технические условия подключения","ТУ"),F("p7","7. Испытания и опробования","Протоколы"),...dates,F("p9","9. Соответствие требованиям ТУ, РД и НТД","ТУ / РД / НТД")];
+ const geo=[F("geoDoc","Документация на геодезическую разбивочную основу","РД / ПД"),F("geoPoints","Предъявленные знаки, координаты, отметки, места установки и способы закрепления","Исполнительная схема"),F("geoRules","Соответствие требованиям и точности измерений","РД / НТД")];
+ const axes=[F("axisObj","Объект и оси, разбитые в натуре","БД КФО / РД"),F("axisRd","1. Разбивка произведена по данным","РД / ПД / АОГРО"),F("axisFix","2. Закрепление осей","Исполнительная схема"),F("axisCheck","3. Обозначение осей, точки и соответствие требованиям","РД / НТД")];
+ const actSchemas={aosr,aosk,aousito,geo,axes};
+ const typeFields={
+ rd:[F("revision","Редакция / статус выдачи","СТДО · обмен уточняется"),F("sheet","Листы / разделы","РД"),F("developer","Разработчик","РД"),F("params","Проектные параметры","РД"),F("kfo","Связь с позицией КФО","БД КФО"),F("mark","Отметка соответствия выполненным работам","РД / ИД")],
+ quality:[F("material","Материал, изделие / марка","МТР"),F("batch","Партия, плавка, заводской номер","МТР"),F("quantity","Количество / единица / применение","БД КФО / МТР"),F("issuer","Изготовитель / поставщик","Документ качества"),F("quality","Показатели качества и заключение","Документ качества")],
+ scheme:[F("basis","Основание: РД / чертёж","СТДО / РД"),F("coordinates","Оси, координаты, отметки, границы участка","Исполнительная съёмка"),F("quantity","Объём / длина / количество","БД КФО"),F("control","Фактические параметры и результат контроля","Исполнительная схема")],
+ incoming:[F("batch","Партия МТР / оборудование","МТР"),F("qualityDoc","Документ качества","МТР"),F("control","Что проверено","Входной контроль"),F("result","Результат и решение о допуске","Входной контроль")],
+ protocol:[F("program","Основание / программа / методика","РД / программа испытаний"),F("lab","Лаборатория / исполнитель","ОРД / лаборатория"),F("scope","Объект контроля, участок, границы","БД КФО / РД"),F("parameters","Условия, параметры, измерения","Испытания"),F("criteria","Критерии приёмки","РД / НТД"),F("result","Результат / заключение","Протокол")],
+ journal:[F("journalType","Вид журнала","Перечень ИД"),F("entryDate","Дата открытия / регистрации","Факт регистрации","date"),F("entry","Область работ / сведения о журнале","БД КФО / ручной ввод"),F("result","Состояние / регистрационная отметка","Журнал"),F("author","Ответственный за ведение","Участники"),F("journalMode","Форма ведения (внешний или электронный в СИД)","Согласованный порядок")],
+ journalEntry:[F("journalType","Раздел журнала","Применимая форма"),F("entryDate","Дата записи","Факт выполнения","date"),F("entry","Запись: работа, объём, операция, контроль","БД КФО / ручной ввод"),F("result","Результат / замечание","Журнал"),F("author","Ответственный за запись","Участники")],
+ order:[F("person","Назначенное лицо / должность","ОРД"),F("scope","Полномочия / область действия","ОРД"),F("basis","Основание назначения","ОРД"),F("validity","Срок действия","ОРД")],
+ tu:[F("issuer","Кем выданы","Технические условия"),F("validity","Срок действия","Технические условия"),F("conditions","Условия подключения","Технические условия")],
+ register:[F("scope","Титул, марка, том, участок","Перечень ИД / БД КФО"),F("ruleRevision","Версия перечня / правила","Утверждённый перечень / учебная гипотеза","text"),F("entries","Состав / перечень документов и редакций","Реестр документов"),F("result","Комплектность / результат проверки","Комплект ИД"),F("content","Основание решения / замечания","Проверка / предъявление")],
+ ppr:[F("basis","Основание","РД / НТД"),F("content","Содержание, порядок производства работ","ППР / технологическая карта")],
+ result:[F("result","Результат действия","Шаг схемы"),F("evidence","Основание / подтверждение","Связанные данные")],
+ generic:[F("content","Содержание / существенные реквизиты","Универсальная заглушка"),F("result","Результат / решение, если применимо","Ручной ввод")]
+ };
+ const otherHead=[F("number","Номер / идентификатор","СИД / входящий документ","text"),F("date","Дата документа / фиксации","Источник / ручной ввод","date"),F("project","Объект / титул","Карточка объекта"),F("subject","Предмет / участок / объём","Шаг процесса / БД КФО"),F("organization","Организация / ответственное лицо","Участники шага"),F("basisDoc","Основание / связанный документ","РД / ИД / инспекция"),F("eventId","Идентификатор работы / события (при применимости)","БД КФО / инспекция / контроль","text"),F("filename","Имя файла (имитация регистрации, без передачи файла)","Входящий документ","text")];
+ const allFields=type=>actSchemas[type]?[...head,...personFields(type==="aousito"?6:5,type).flatMap(x=>x[1]),...actSchemas[type],...tail]:[...otherHead,...(typeFields[type]||typeFields.generic),F("notes","Примечание / приложения","Ручной ввод")];
+ function getType(t){
+  if(/^Приказ|^Документы, подтверждающие полномочия/i.test(t))return "order";
+  if(/^Запис[ьи] (?:в |о выполненных работах в )|^Сведения о специальных журналах работ для включения/i.test(t))return "journalEntry";
+  if(/ОЖР, переданный|Зарегистрированный ОЖР|Открытый.*ЖАН/i.test(t))return "journal";
+  if(/^Заявление о соответствии|^Справка о соответствии/i.test(t))return "generic";
+  if(/АОУСИТО|освидетельствования участк.+сетей/i.test(t))return "aousito";
+  if(/АОСК|освидетельствования ответственных конструкций/i.test(t))return "aosk";
+  if(/АОСР|скрытых работ|Проект акта с приложениями/i.test(t))return "aosr";
+  if(/освидетельствования ГРО|освидетельствования геодезической разбивочной/i.test(t))return "geo";
+  if(/Акт разбивки осей/i.test(t))return "axes";
+  if(/акт.*входного контроля/i.test(t))return "incoming";
+  if(/журнал|запис[ьи] в ОЖР/i.test(t))return "journal";
+  if(/протокол|акт.*испытан|акт.*опробован/i.test(t))return "protocol";
+  if(/исполнительн.*схем|исполнительн.*профил/i.test(t))return "scheme";
+  if(/паспорт|сертификат|деклараци|формуляр|документ.*качеств/i.test(t))return "quality";
+  if(/приказ|полномочи|доверенност/i.test(t))return "order";
+  if(/технические условия/i.test(t))return "tu";
+  if(/реестр|комплект ИД|перечень ИД|архив ИД/i.test(t))return "register";
+  if(/ППР|ППГР|технологическ.*карт/i.test(t))return "ppr";
+  if(/(?:^|[\s«])РД(?:[\s».,]|$)|рабочи[ех].*чертеж|проектн.*документаци/i.test(t))return "rd";
+  return "generic";
+ }
+ const rows=[];
+ api.model.steps.forEach(x=>{
+  x.output.split("\n").filter(l=>l.trim().startsWith("•")).forEach((raw,i)=>{
+   const full=raw.trim().replace(/^•\s*/,""),match=full.match(/^\[([^\]]+)\]\s*/);
+   const category=match?match[1]:"Без категории",title=match?full.slice(match[0].length):full;
+   const parts=/^АОСР, АОСК, АОУСИТО/.test(title)?["АОСР","АОСК","АОУСИТО"]:/^Журнал и акты входного контроля/.test(title)?["Журнал входного контроля","Акт входного контроля"]:/^Переданные паспорта, сертификаты, декларации, формуляры и инструкции/.test(title)?["Паспорт качества МТР","Сертификат","Декларация","Формуляр","Инструкция"]:/^КС-2, КС-3/.test(title)?["КС-2","КС-3"]:[title];
+   parts.forEach((name,j)=>rows.push({key:x.code+"~"+i+"~"+j,code:x.code,title:name,category,source:full,actor:x.actor,type:category==="Результат"?"result":getType(name),primary:x.code==="18"&&name==="АОСР"}));
+  });
+  (x.otherOutput||"").split("\n").filter(l=>l.trim()).forEach((t,i)=>rows.push({key:x.code+"~r"+i,code:x.code,title:t,category:"Результат",source:t,actor:x.actor,type:"result"}));
+ });
+ const records=()=>S().records||(S().records={});
+ const pending=()=>S().pendingRecords||(S().pendingRecords={});
+ const selectedRecord=()=>records()[S().recordId]||pending()[S().recordId];
+ const descriptor=key=>rows.find(r=>r.key===key)||records()[key]?.descriptor;
+ const ownerRole=d=>d.code==="19"||d.code==="29"&&["29~0~0","29~1~0"].includes(d.key)?4:d.key==="18~r1"?0:d.code==="12"||d.code==="18"&&/инспекц|замечан/i.test(d.title)&&!actSchemas[d.type]?1:/Лицо, осуществляющее строительство/.test(d.actor)||["18","20"].includes(d.code)?0:null;
+ const canRead=r=>!(S().role===5&&r.type==='rd');
+ const canOperate=d=>ownerRole(d)===S().role||ownerRole(d)===null&&S().role===0;
+ const canEdit=r=>!r.preview&&!r.act&&!r.seed&&!r.final&&!r.eventRecord&&canOperate(r.descriptor);
+ const projectDefaults=()=>({project:"Производственный комплекс · Насосная станция",title:"Т-01",address:"Промышленная площадка · условный адрес",owner:"АО «Заказчик»",builder:"ООО «Подрядчик»",designer:"ООО «ПроектИнжиниринг»",executor:"ООО «Подрядчик»",date:"2026-12-11",copies:"Не применяется: электронный документ (учебный вариант)"});
+ function primaryDefaults(v){
+  const i=api.inspections.find(r=>r[0]===(v.actId||v.id))||api.inspections[2];
+  return {...projectDefaults(),number:"АОСР-"+(v.actId==='125'?'001':v.actId||'001'),start:"2026-12-10",end:"2026-12-11",
+   p1:i[1]+" · "+i[2]+(v.axes&&!i[2].includes("оси")?" · оси 1–2":"")+" · принято "+i[5],
+   p2:v.sheet?"001-КЖ · лист "+v.sheet+" · ред. "+(v.rdUsed||2)+" · ООО «ПроектИнжиниринг»":"",
+   p3:v.mat!=null?"Арматура А500С · "+api.materials[v.mat]+(v.cert!=null?" · сертификат №"+(124+v.cert):""):"",
+   p4:v.geo?"ИС-07 · исполнительная схема Ф-1":"",
+   p6:v.sheet?"001-КЖ · лист "+v.sheet+" · ред. "+(v.rdUsed||2)+"; применимые НТД уточняются":"",
+   p7:v.next!=null?api.nextWork[v.next]:"",extra:v.note||"",
+   r0Name:"Смирнов Олег Петрович",r0Position:"Инженер строительного контроля",r0Org:"АО «Заказчик»",r0Auth:"З-01 · учебные полномочия",
+   r1Name:"Иванов Андрей Сергеевич",r1Position:"Начальник участка",r1Org:"ООО «Подрядчик»",r1Auth:"П-01 · учебные полномочия",
+   r2Name:"Петрова Марина Викторовна",r2Position:"Инженер строительного контроля",r2Org:"ООО «Подрядчик»"};
+ }
+ function primaryForm(){const s=S();if(!s.form){s.form=primaryDefaults(s);s.formAuto=clone(s.form);s.formOrigins=Object.fromEntries(Object.keys(s.form).map(k=>[k,"Учебное автозаполнение"]))}return s.form}
+ function seedSources(){
+  const s=S(),p=projectDefaults(),put=(key,title,type,code,fields,source)=>{
+   if(records()[key])return;const d={key,code,title,type,category:"Источник",actor:"Внешний источник / учебные данные",source};
+   records()[key]={key,id:key,title,type,code,descriptor:d,source,version:1,fields:{number:title,date:p.date,project:p.project,...fields},mode:"register",status:"Учебный источник · зарегистрирован",seed:true,final:true,links:{},versions:[],uses:[]};
+  };
+  Object.entries(api.sheets).forEach(([k,t])=>put("rd"+k,"001-КЖ · лист "+k,"rd","1",{revision:"2",sheet:k,developer:"ООО «ПроектИнжиниринг»",subject:t},"СТДО / РД"));
+  if(s.rd>=3)Object.entries(api.sheets).forEach(([k,t])=>put("rd"+k+":3","001-КЖ · лист "+k+" · ред. 3","rd","1",{revision:"3",sheet:k,developer:"ООО «ПроектИнжиниринг»",subject:t},"СТДО / РД"));
+  api.materials.forEach((v,i)=>put("cert"+i,"Сертификат №"+(124+i),"quality","11",{material:"Арматура А500С",batch:v,quality:"Учебный документ качества"},"Поставки МТР"));
+  for(let i=0;i<5;i++)put("extra"+i,"ДК-"+(301+i),"quality","11",{material:"Учебный дополнительный документ качества",batch:"Дополнительный учебный МТР",quality:"Имитация реестра качества"},"Поставки МТР");
+  put("geo","ИС-07","scheme","14",{subject:"Исполнительная схема Ф-1",coordinates:"Ф-1 · оси 1–2"},"Исполнительная съёмка");
+  put("op","ВОК","incoming","16",{subject:"Ведомость операционного контроля"},"Операционный контроль");
+  put("prot","ПК-АР","protocol","14",{subject:"Протокол инструментального контроля"},"Контроль / испытания");
+  put("journal","ОЖР","journal","6",{journalType:"ОЖР",journalMode:"СИД · учебная гипотеза",entry:"Насосная станция / Ф-1"},"Журналы работ");
+  put("journal:special","СЖР-001","journal","4г",{journalType:"СЖР",journalMode:"СИД · учебная гипотеза",entry:"Бетонные работы"},"Журналы работ");
+  put("journal:author","ЖАН","journal","3",{journalType:"ЖАН",journalMode:"Внешний журнал"},"Авторский надзор");
+  put("ppr","ППР","ppr","4а",{subject:"Порядок выполнения работ"},"ОТД");
+  put("ntd","Применимые НТД","norm","18",{subject:"Реквизиты уточнить"},"НТД");
+ }
+ function refLabel(r){const f=r.fields||{};return [f.number||r.title,r.type==="rd"?"ред. "+(f.revision||r.version):"",r.type==="quality"?f.batch:"",f.subject].filter(Boolean).join(" · ")}
+ function refs(exclude=S().activeDoc){
+  seedSources();
+  return Object.values(records()).filter(r=>canRead(r)&&r.type!=="result"&&r.key!==exclude&&(r.seed||r.final||r.act&&r.status==="Подписан"||r.savedAt)).map(r=>({id:r.seed?r.key:"rec:"+r.key,title:refLabel(r),type:r.type,source:r.source||"Документы шага "+r.code,record:r.key,version:r.version||1,fields:clone(r.fields||{}),status:r.status}));
+ }
+ function linkValues(map,exclude){const current=new Map(refs(exclude).map(r=>[r.id,r]));return Object.entries(map).filter(([id,x])=>x.ref||x.app).map(([id,x])=>{const r=x.pinned||current.get(id);return r&&canRead(r)&&r.record!==exclude?{...r,ref:!!x.ref,app:!!x.app}:null}).filter(Boolean)}
+ function availableRefs(map,exclude){const list=refs(exclude),ids=new Set(list.map(r=>r.id));for(const r of linkValues(map,exclude))if(!ids.has(r.id))list.push({...r,unavailable:true});return list}
+ function pin(map,id,kind,checked,exclude){const x=map[id]||(map[id]={ref:false,app:false});x[kind]=checked;if(checked&&!x.pinned){const r=refs(exclude).find(r=>r.id===id);if(r)x.pinned=clone(r)}if(!x.ref&&!x.app)delete map[id]}
+ function refreshPin(map,id,exclude){const r=refs(exclude).find(r=>r.id===id);if(r&&map[id])map[id].pinned=clone(r)}
+
+ function syncRefs(action,init=false){
+  const s=S(),m=s.formRefs||(s.formRefs={});const put=(id,ref,app)=>{m[id]={ref,app};refreshPin(m,id,s.activeDoc)};
+  if(init||action.startsWith("sheet")){for(const k of Object.keys(api.sheets)){delete m["rd"+k];delete m["rd"+k+":3"]}if(s.sheet!=null)put("rd"+s.sheet+((s.rdUsed||2)===3?":3":""),true,false)}
+  if(init||action.startsWith("mat")||action.startsWith("cert")){api.materials.forEach((_,i)=>delete m["cert"+i]);if(s.cert!=null)put("cert"+s.cert,true,true)}
+  if(init||action==="geo"){delete m.geo;if(s.geo)put("geo",true,true)}
+  if(init||action.startsWith("extra")||action.startsWith("mat")){for(let i=0;i<5;i++){delete m["extra"+i];if(i<s.extra)put("extra"+i,true,true)}}
+  return m;
+ }
+ const primaryRefs=()=>S().formRefs||syncRefs("",true);
+ const savedRefs=()=>S().frozenLinks?clone(S().frozenLinks):linkValues(primaryRefs(),S().activeDoc);
+ function legacyLinks(v){return [...(v.sheet!=null?[{title:"001-КЖ · лист "+v.sheet+" · ред. "+(v.rdUsed||2),ref:true}]:[]),...(v.cert!=null?[{title:"Сертификат №"+(124+v.cert)+" · "+api.materials[v.cert],ref:true,app:true}]:[]),...(v.geo?[{title:"ИС-07 · исполнительная схема Ф-1",ref:true,app:true}]:[])]}
+ function setAuto(k,value){const s=S(),f=primaryForm(),a=s.formAuto||(s.formAuto={});if(!f[k]||f[k]===a[k]){f[k]=value;(s.formOrigins||(s.formOrigins={}))[k]="Из связанного источника"}else if(f[k]!==value)api.message("Источник изменён. Проверьте вручную заполненное поле «"+(aosr.find(r=>r[0]===k)?.[1]||k)+"».");a[k]=value}
+ function field(f,values,enabled,prefix="primary"){
+  const [k,label,source,kind]=f,v=values[k]??"";
+  const attrs=' data-form-field="'+E(k)+'" data-form-context="'+E(prefix)+'" '+(!enabled?"disabled":"");
+  const input=kind==="long"?'<textarea rows="2"'+attrs+'>'+E(v)+'</textarea>':'<input type="'+(kind==="date"?"date":"text")+'" value="'+E(v)+'"'+attrs+'>';
+  const origin=prefix==="primary"?(S().formOrigins||{})[k]:null;return '<label class="ff"><b>'+E(label)+'</b>'+input+(S().sources?'<small>'+E((!v?"Не заполнено":origin||"Источник предполагается")+": "+source)+'</small>':"")+'</label>';
+ }
+ const formFields=(fs,v,en,p)=>fs.map(f=>field(f,v,en,p)).join("");
+ function personView(type,v,en,p){return '<h3>Представители и полномочия</h3>'+personFields(type==="aousito"?6:5,type).map(([r,fs])=>'<details class="ff-person"><summary>'+E(r)+'</summary><div class="ff-grid">'+formFields(fs,v,en,p)+'</div></details>').join("")}
+ function headView(v,en,p){return '<h3>Шапка и реквизиты</h3><div class="ff-grid">'+formFields(head.slice(0,5),v,en,p)+'</div>'+["owner","builder","designer","executor"].map(k=>{const fs=head.filter(x=>x[0]===k||x[0].startsWith(k)&&x[0]!==k);return '<details class="ff-person" open><summary>'+E(fs[0][1])+'</summary><div class="ff-grid">'+formFields(fs,v,en,p)+'</div></details>'}).join("")}
+ function refTable(){
+  const s=S(),m=primaryRefs(),en=api.editable(),list=en?availableRefs(m,s.activeDoc):savedRefs();
+  return '<article><h3>Ссылочные документы и фактические приложения</h3><p class="muted">Ссылка и приложение независимы. Версия источника фиксируется при выборе. Обновление выполняется явно.</p>'+
+   api.table(["Документ / источник","Ссылка","Приложение"],list.map(r=>{const p=m[r.id]?.pinned||r,changed=en&&p.version!==r.version;return [(canRead({type:r.type})?B("f:source:"+encodeURIComponent(r.id),p.title):"Доступ ограничен")+'<br><small>'+E(p.source)+' · v'+p.version+(r.unavailable?' · закреплённая версия (текущий источник недоступен для выбора)':changed?' · доступна v'+r.version:'')+'</small>'+(changed?B("f:refreshref:"+encodeURIComponent(r.id),"Обновить версию источника"):""),...["ref","app"].map(k=>'<input aria-label="'+(k==="ref"?"Ссылка ":"Приложение ")+E(p.title)+'" type="checkbox" data-ff-ref="'+E(r.id)+'" data-ff-kind="'+k+'" '+((en?m[r.id]?.[k]:r[k])?"checked ":"")+(en?"":"disabled")+'>')]}))+(en?B("f:fillrefs","Обновить поля из выбранных ссылок"):"")+'</article>';
+ }
+
+ function act(){
+  const s=S(),f=primaryForm(),i=api.inspections.find(x=>x[0]===s.actId)||api.inspections[2],en=api.editable(),fld=k=>field(aosr.find(x=>x[0]===k),f,en);
+  return '<div class="row"><h1>'+E(f.number)+' · v'+s.version+'</h1><span class="tag">'+E(s.phase)+'</span>'+B("sources",s.sources?"Скрыть источники":"Показать источники","push")+'</div>'+
+  '<p>Создан документ · шаблон АОСР (учебная адаптация формы) · '+B("i"+s.actId,"ИН-00"+s.actId)+' · '+E(i[1]+" · "+i[2]+" · "+i[5])+'</p>'+
+  '<p class="muted">Редактируйте значения, выбирайте связанные записи и сохраняйте версию. В сценарии дополнительно проверяется правильность учебных источников. Все данные условные; полномочия и применимость НТД не подтверждены.</p>'+
+  (s.comment?'<div class="notice">'+E(s.comment)+(s.unresolved?" · открыто":" · ответ внесён")+'</div>':"")+
+  (en&&(s.unresolved||s.version>1)?B("fix","Уточнить границы · оси 1–2"):"")+
+  '<article id="ff-head">'+headView(f,en,"primary")+personView("aosr",f,en,"primary")+'</article>'+
+  '<article id="ff-p1"><h3>Содержание акта · пункты 1–7</h3>'+fld("p1")+'</article>'+
+  '<article id="ff-rd">'+fld("p2")+(s.role===5?'<p>Чертежи недоступны</p>':api.choices("Выбрать РД · редакция "+s.rdUsed,"СТДО · связь с версией","sheet",Object.fromEntries(Object.entries(api.sheets).map(([k,v])=>[k,"Лист "+k+" · "+v])),s.sheet))+(s.rd===2?B("newrd","Смоделировать выпуск редакции 3"):"Доступна редакция 3. Для работ сохранена редакция 2.")+'</article>'+
+  '<article id="ff-mtr">'+fld("p3")+api.choices("Выбрать партию МТР","Журнал применения · Ф-1 · П-015 · плавка 48236","mat",api.materials,s.mat)+api.choices("Выбрать документ качества","Поставки МТР · партия и плавка","cert",api.materials.map((m,j)=>"№"+(124+j)+" · "+m),s.cert)+'<div class="row">'+(en?B("extra4","Пример · 5 документов")+B("extra5","Пример · 6 документов")+B("extra0","Убрать дополнительные"):"")+'</div><p>'+E(api.quality(s))+'</p></article>'+
+  '<article id="ff-proof">'+fld("p4")+B("geo",(s.geo?"✓ Убрать":"Приложить")+" ИС-07 · схема Ф-1",s.geo?"active":"",!en)+'</article>'+
+  '<article id="ff-dates"><h3>5. Даты выполнения работ</h3><div class="ff-grid">'+formFields(dates,f,en,"primary")+'</div>'+fld("p6")+fld("p7")+api.choices("Выбрать последующую работу","РД / ППР","next",api.nextWork,s.next)+'</article>'+
+  '<div id="ff-refs">'+refTable()+'</div><article id="ff-extra"><h3>Дополнительные сведения</h3>'+formFields(tail,f,en,"primary")+'<p><b>Фактические приложения:</b> '+E(savedRefs().filter(x=>x.app).map(x=>x.title).join("; ")||"Не выбраны")+'</p><p><b>Подписи:</b> '+E(s.signs.join(", ")||"Ожидаются (имитация)")+'</p></article>'+
+  '<div id="ff-save">'+api.actions()+'</div>'+s.versions.map((v,j)=>B("old"+j,"Версия "+v.v+" · "+v.phase)).join(" ")+api.history();
+ }
+ const paperGroup=(fs,v)=>fs.map(([k,l])=>'<div class="ff-paper-field"><b>'+E(l)+'</b><div>'+E(v[k]||"Не заполнено")+'</div></div>').join("");
+ function fullPaper(type,title,v,linked=[],signs=[]){
+  const schemas=actSchemas[type];
+  return '<div class="paper ff-paper"><small>Учебная адаптация '+(schemas?"рекомендуемого образца · № 344/пр":"карточки документа")+' · не юридически значимый документ</small><h2>'+E(title)+'</h2>'+
+   (schemas?paperGroup(head,v)+personFields(type==="aousito"?6:5,type).map(([role,fs])=>'<h3>'+E(role)+'</h3>'+paperGroup(fs,v)).join("")+paperGroup(schemas,v)+paperGroup(tail,v):paperGroup(allFields(type),v))+
+   (schemas?'<h3>Ссылки</h3><p>'+E(linked.filter(x=>x.ref).map(x=>x.title).join("; ")||"Не выбраны")+'</p><h3>Приложения</h3><p>'+E(linked.filter(x=>x.app).map(x=>x.title).join("; ")||"Не выбраны")+'</p>'+(linked.filter(x=>x.app&&x.type==="quality").length>5?'<h3>Реестр документов качества · РК-001</h3><p>Учебная гипотеза: при количестве более пяти. Не нормативное правило.</p>'+api.table(["Документ","Версия"],linked.filter(x=>x.app&&x.type==="quality").map(x=>[E(x.title),x.version])):"")+'<h3>Подписи (имитация)</h3><p>'+E(signs.join("; ")||"Не подписано")+'</p>':'<h3>Ссылки</h3><p>'+E(linked.filter(x=>x.ref).map(x=>x.title+" · v"+x.version).join("; ")||"Не выбраны")+'</p><h3>Приложения</h3><p>'+E(linked.filter(x=>x.app).map(x=>x.title+" · v"+x.version).join("; ")||"Не выбраны")+'</p>')+'</div>';
+ }
+ function paper(v){const f=v.form||primaryDefaults(v),linked=v.formLinks||legacyLinks(v);return '<h1>'+E(f.number)+' · версия '+v.v+' · '+E(v.phase)+'</h1>'+B("i"+v.id,"Основание · ИН-00"+v.id)+fullPaper("aosr","Акт освидетельствования скрытых работ",f,linked,v.signs||[])+(v.signatureEvents?.length?api.table(["Подписант","Дата","Основание","Версия"],v.signatureEvents.map(x=>[E(x.person),E(x.date),E(x.authority),x.version])):"")+B("act","К реквизитам и источникам")+(v.docId===S().activeDoc&&v.v===S().version?api.actions():"")}
+ function snapshot(){const v=api.snapshot(),s=S();return {...v,docId:s.activeDoc,id:s.actId||s.id,form:clone(primaryForm()),formLinks:clone(savedRefs()),formSchema:2,signatureEvents:clone(s.signatureEvents||[])}}
+ function issues(){
+  const s=S(),f=primaryForm(),out=s.tour&&!s.tour.paused?api.issues():[];
+  for(const k of ["number","date","project","owner","builder","designer","executor","p1","p2","p3","p4","start","end","p6","p7"])if(!String(f[k]||"").trim())out.push("Заполните: "+([...head,...aosr].find(r=>r[0]===k)?.[1]||k));
+  if(f.start&&f.end&&f.start>f.end)out.push("Дата начала позже даты окончания");if(f.end&&f.date&&f.end>f.date)out.push("Дата документа раньше окончания работ");
+  if(s.unresolved&&!out.includes("Осталось замечание к границам"))out.push("Осталось замечание к границам");
+  if(s.mat!=null&&s.cert!=null&&s.mat!==s.cert)out.push("Сертификат не соответствует выбранной партии");
+  if(["125","127"].includes(s.actId)&&!savedRefs().some(x=>x.type==="quality"&&(x.ref||x.app)))out.push("Не выбран подтверждающий документ качества для армирования (учебное правило)");
+  if(s.tour&&s.geo&&!primaryRefs().geo?.app)out.push("В сценарии ИС-07 должна быть приложена");
+  return [...new Set(out)];
+ }
+ function apply(a){
+  const s=S();if(a.startsWith("gopen:"))return openGuided(a.slice(6));if(a.startsWith("gfinish:")){const r=selectedRecord();if(r?.descriptorKey!==a.slice(8))return false;return finishRecord(r,true)}if(s.version){primaryForm();primaryRefs()}
+  const ok=api.apply(a);if(!ok)return ok;
+  if(a==="create"&&!s.form){primaryForm();syncRefs("",true)}
+  if(a==="send")s.frozenLinks=clone(linkValues(primaryRefs(),s.activeDoc));
+  if(a==="reject"||a==="revise")delete s.frozenLinks;
+  if(s.version&&/^(sheet|mat|cert|geo|next|fix|extra)/.test(a)){
+   const d=primaryDefaults(s);
+   if(a.startsWith("sheet")){setAuto("p2",d.p2);setAuto("p6",d.p6)}
+   if(a.startsWith("mat")||a.startsWith("cert"))setAuto("p3",d.p3);
+   if(a==="geo")setAuto("p4",d.p4);
+   if(a.startsWith("next"))setAuto("p7",d.p7);
+   if(a==="fix"){setAuto("p1",d.p1);if(!primaryForm().p1.includes("оси 1–2"))primaryForm().p1+=" · оси 1–2"}
+   syncRefs(a);
+  }
+  saveAct();return ok;
+ }
+ function markEdited(){const s=S();s.saved=false;s.checked=false;const send=api.query('[data-a="send"]');if(send)send.disabled=true}
+ function openForms(code=null,key=null){const s=S();s.formTrail||=[];s.formTrail.push({page:s.page,tab:s.tab,catalog:s.catalog,formStep:s.formStep,recordId:s.recordId,recordList:s.recordList});s.page="forms";s.tab=2;s.catalog=false;s.formStep=code;s.recordId=key;s.recordList=false;delete s.recordVersion}
+ function backForms(){const s=S(),ret=s.formTrail?.pop()||{page:"list",tab:2,catalog:false};Object.assign(s,ret);if(!ret.recordId)delete s.recordId;delete s.recordVersion}
+ function ensureRecord(d){
+  const s=S();if(d.type==="aosr"||["19~0~0","19~1~0","20~0~0","20~2~0","29~0~0"].includes(d.key)){api.message("Используйте единый редактор АОСР или комплект ИД.");return null}if(!canOperate(d)){api.message("Недоступно для выбранной роли. Фактический участник: "+(d.actor||"уточняется"));return null}
+  const type=d.type,p=projectDefaults(),prefix=({aosr:"АОСР",aosk:"АОСК",aousito:"АОУСИТО",geo:"АОГРО",axes:"АРО"})[type]||"УЧ";
+  const key="doc:"+(++s.docSeq),number=prefix+"-"+s.docSeq;
+  const fields=actSchemas[type]?{...p,number}:{number,date:p.date,project:p.project,subject:d.title,organization:d.actor||""};
+  const r={key,id:key,descriptorKey:d.key,code:d.code,title:d.title,type,descriptor:clone(d),source:d.source,fields,mode:type==="result"?"result":type==="journalEntry"?(d.code==="13"?"register":"create"):ownerRole(d)===null?"register":actSchemas[type]?"create":"",status:"Новая карточка · не сохранена",createdAt:new Date().toISOString(),savedAt:null,preview:false,version:1,links:{},versions:[],uses:[],events:[]};pending()[key]=r;
+  if(type==="journalEntry"){seedSources();const j=records()[d.code==="13"?"journal:author":"journal"];if(j)r.journal={id:j.id,version:j.version,title:j.fields.number,mode:j.fields.journalMode||"Форма ведения уточняется"}}
+  return r;
+ }
+ function eventRecord(id,key,status,detail,presentation,origin){const d=descriptor(key);if(!d)return;records()[id]={key:id,id,descriptorKey:key,code:d.code,title:d.title,type:d.type,descriptor:clone(d),source:"Факт операции с комплектом",fields:{number:id,date:"2026-12-11",project:projectDefaults().project,subject:presentation,result:status,content:detail,scope:presentation},status,mode:"result",version:1,final:true,eventRecord:true,savedAt:new Date().toISOString(),events:[{action:status,role:roles[S().role],origin,date:new Date().toISOString()}]}}
+ function finishRecord(r,finish){
+  if(!r||!canEdit(r)){api.message("Действие недоступно для текущей роли или состояния.");return false}
+  if(finish){
+   if(S().imitation){r.mode||=ownerRole(r.descriptor)===null?"register":"create";r.fields.result||="Учебный результат подставлен системой";r.fields.content||="Имитация внешнего результата";if(r.type==="journalEntry"){r.fields.entry||="Учебная запись · результат подставлен системой";r.fields.entryDate||=r.fields.date}if(r.type==="journal"&&r.mode==="create"){r.fields.journalMode||="СИД · учебная гипотеза"}if(actSchemas[r.type])r.fields.p1||=r.title}
+   if(r.type==="journalEntry"){
+    const j=records()[r.journal?.id];if(!j||j.type!=="journal"||!j.final){api.message("Выберите учтённый журнал.");return false}
+    if(!r.fields.entry?.trim()||!r.fields.entryDate){api.message("Заполните содержание и дату записи.");return false}
+    if(r.mode==="create"&&(r.journal.mode!=="СИД · учебная гипотеза"||ownerRole(r.descriptor)===null)){api.message("Нельзя вносить запись во внешний журнал от имени его автора. Зарегистрируйте полученную запись.");return false}
+   }
+   if(!r.mode||!r.fields.number?.trim()||!r.fields.date){api.message("Заполните номер, дату и способ появления результата.");return false}
+   if(ownerRole(r.descriptor)===null&&r.mode==="create"){api.message("Внешний результат не создаётся в СИД.");return false}
+   if(actSchemas[r.type]&&(!r.fields.project?.trim()||!(r.fields.p1||r.fields.geoDoc||r.fields.axisObj||"").trim())){api.message("Укажите объект и предмет акта.");return false}
+   if(r.type==="journal"&&r.mode==="create"&&!r.fields.journalMode?.trim()){api.message("Укажите подтверждённую или учебную форму ведения журнала.");return false}
+   if(r.type==="result"&&r.mode!=="result"){api.message("Для недокументарного результата доступна фиксация факта.");return false}
+   if(r.type==="result"&&!r.fields.result?.trim()){api.message("Укажите фактический учебный результат.");return false}
+   if(r.fields.start&&r.fields.end&&(r.fields.start>r.fields.end||r.fields.end>r.fields.date)){api.message("Проверьте последовательность дат.");return false}
+   r.status=({create:"Создано · имитация",register:"Зарегистрировано · имитация",import:"Импортировано · имитация",result:"Результат зафиксирован"})[r.mode];r.final=true;r.linkSnapshot=linkValues(r.links||{},r.key)
+  }else r.status="Черновик сохранён";
+  r.savedAt=new Date().toISOString();(r.events||=[]).push({action:finish?"Зафиксирован результат":"Сохранён черновик",role:roles[S().role],version:r.version,origin:S().imitation?"system":"user",date:r.savedAt});records()[r.key]=r;delete pending()[r.key];api.message(r.status);return true
+ }
+ function openGuided(k){const d=descriptor(k);if(!d)return false;const r=ensureRecord(d);if(!r)return false;openForms(d.code,r.key);return true}
+ function coverageView(){const data=rows.map(d=>{const sc=scenarios.filter(c=>c.path.includes("gopen:"+d.key)||c.outputKey===d.key||d.type==="aosr"&&c.path.includes("create")).map(c=>c.id);return [d.code,E(d.title),E(ownerRole(d)===null?"Внешний результат · регистратор уточняется":roles[ownerRole(d)]),sc.length?sc.join(", "):"Карточка по шагу · отдельный сценарий/границы уточняются"]});return "<p>Карта по выходам MODEL, а не утверждённая RACI. Не каждый выход является функцией СИД.</p>"+api.table(["Шаг","Выход","Учебная роль","Покрытие"],data)}
+ function recLinks(r,en){const m=r.links||{},list=r.final?r.linkSnapshot||[]:availableRefs(m,r.key);
+  return '<article><h3>Связанные экземпляры и приложения</h3>'+api.table(["Источник / версия","Ссылка","Приложение"],list.map(x=>[B("f:recordsource:"+encodeURIComponent(x.id),(m[x.id]?.pinned||x).title)+" · v"+(m[x.id]?.pinned||x).version+(en&&m[x.id]?.pinned&&m[x.id].pinned.version!==x.version?B("f:refreshrecord:"+encodeURIComponent(x.id),"Обновить источник"):""),...["ref","app"].map(k=>'<input type="checkbox" data-rec-ref="'+E(x.id)+'" data-ff-kind="'+k+'" '+((r.final?x[k]:m[x.id]?.[k])?"checked ":"")+(en?"":"disabled")+'>')]))+'</article>'
+ }
+ function sourceVersionView(){const s=S(),x=s.sourceView;if(!x)return B("f:sourceback","Назад");return B("f:sourceback","К исходному документу")+"<h2>Источник · "+E(x.title)+" · v"+x.version+"</h2><p>"+E(x.source||"")+" · Зафиксированные данные выбранной редакции</p>"+fullPaper(x.type,x.title,x.fields||{})}
+ function openSource(x){if(!x||!canRead(x))return false;const s=S();s.sourceReturn={page:s.page,tab:s.tab};s.sourceView=clone(x);s.page="sourceversion";s.tab=2;return true}
+ function packRecordView(x){return "<h2>Версия в комплекте · v"+x.version+"</h2>"+(x.snapshot.journal?"<p>Запись журнала: "+E(x.snapshot.journal.title+" · v"+x.snapshot.journal.version)+"</p>":"")+fullPaper(x.type,x.snapshot.title,x.snapshot.fields,x.snapshot.links||[])}
+ function journalSelector(r,en){seedSources();const js=Object.values(records()).filter(j=>j.type==="journal"&&j.final);return '<article><h3>Журнал — родитель записи</h3><select data-journal-parent="1" '+(en?"":"disabled")+'>'+js.map(j=>'<option value="'+E(j.id)+'" '+(j.id===r.journal?.id?"selected":"")+'>'+E(j.fields.number+" · v"+j.version+" · "+(j.fields.journalMode||"Форма ведения уточняется"))+'</option>').join("")+'</select><p>'+E(r.journal?("Связь: "+r.journal.id+" · v"+r.journal.version):"Журнал не выбран")+'</p>'+(r.journal?B("f:doc:"+r.journal.id,"Открыть журнал"):"")+'<p class="muted">Запись — самостоятельный экземпляр, не новая версия журнала.</p></article>'}
+ function journalEntries(r){return "<h3>Записи журнала</h3>"+api.table(["Запись","Версия журнала","Состояние"],Object.values(records()).filter(x=>x.type==="journalEntry"&&x.journal?.id===r.id).map(x=>[B("f:doc:"+x.id,x.fields.number+" · "+(x.fields.entry||"")),x.journal.version,E(x.status)]))}
+ function recordView(r){
+  const isAct=!!actSchemas[r.type],d=r.descriptor,en=canEdit(r),links=r.final?r.linkSnapshot||[]:linkValues(r.links||{},r.key);
+  const kind=r.seed?"Учебный зарегистрированный источник":isAct?"Детальная форма акта · учебная адаптация; фиксация создания не означает подписание":r.type==="generic"?"Универсальная карточка-заглушка":"Карточка по структуре прежнего прототипа · учебный пример";
+  const guided=api.running()&&api.step()==="gfinish:"+r.descriptorKey;
+  return '<div class="row">'+B("f:steps","← Результаты шага")+B("f:back","К предыдущему экрану","push")+B("link"+r.code,"К шагу схемы")+'</div><h1>'+E(r.title)+'</h1><span class="tag">'+E(r.status)+' · v'+r.version+'</span><p>'+E(kind)+'</p>'+(isAct&&!r.act?'<p class="muted">Маршрут проверки, согласования и подписания для данного типа отдельно не подтверждён. Не переносим маршрут АОСР автоматически.</p>':"")+'<p><small>ID '+E(r.id)+' · Шаг '+E(r.code)+' · '+E(d.actor||"")+' · исходная позиция: '+E(r.source)+'</small></p><p class="muted">Условные данные; назначение роли для операции — учебная гипотеза. Внешний результат не означает выполнение физической работы в СИД.</p>'+
+   (r.preview?fullPaper(r.type,r.title,r.fields,links):'<article><label class="ff"><b>Способ появления результата</b><select data-ff-mode="1" '+(en?"":"disabled")+'>'+[["","Выбрать способ"],["create","Сформировать в СИД (имитация)"],["register","Зарегистрировать полученный документ (имитация)"],["import","Импортировать данные (имитация)"],["result","Зафиксировать результат действия"]].filter(([k])=>r.type==="result"?k==="result":ownerRole(d)!==null||k!=="create").map(([k,l])=>'<option value="'+k+'" '+(r.mode===k?"selected":"")+'>'+l+'</option>').join("")+'</select></label>'+
+   (isAct?headView(r.fields,en,"record")+personView(r.type,r.fields,en,"record")+'<h3>Содержание</h3>'+formFields(actSchemas[r.type],r.fields,en,"record")+formFields(tail,r.fields,en,"record"):formFields(allFields(r.type),r.fields,en,"record"))+'</article>'+(r.type==="journalEntry"?journalSelector(r,en):"")+recLinks(r,en))+(r.type==="journal"?journalEntries(r):"")+
+   '<div class="row">'+B("f:preview",r.preview?"К заполнению":"Предпросмотр")+(r.preview||!en?"":B("f:save","Сохранить черновик")+B(guided?api.step():"f:finish","Зафиксировать создание / получение","primary"))+(!r.seed&&!r.eventRecord&&r.final&&canOperate(d)?B("f:version","Новая версия"):"")+(S().role===0&&(r.final||r.seed)&&!r.act&&!r.eventRecord?B("f:packadd:"+r.key,"Включить версию в комплект"):"")+'</div>'+(r.savedAt?'<small>Сохранено '+E(r.savedAt)+'</small>':"")+
+   (r.versions?.length?'<details><summary>Предыдущие версии</summary>'+r.versions.map((v,i)=>B("f:recordversion:"+i,"v"+v.version+" · "+v.status)).join(" ")+'</details>':"")+
+   (r.uses?.length?'<details><summary>Использования экземпляра</summary>'+r.uses.map(u=>'<p>Шаг '+E(u.code)+' · v'+u.version+' · '+E(u.role)+'</p>').join("")+'</details>':"")+
+   (r.events?.length?'<details><summary>История</summary>'+r.events.map(v=>'<p>'+E(v.date)+' · '+E(v.role)+' · '+E(v.action)+' · '+E(v.origin)+'</p>').join("")+'</details>':"");
+ }
+ function rowButton(d){const s=S();if(d.primary||d.type==="aosr")return B("f:primary","Создать / открыть АОСР из инспекции","primary")+(d.code==="15"?"<small>Проект до осмотра — открытая гипотеза. В этой версии используется подтверждённое направление создания на основании инспекции.</small>":"");
+  if(["19~0~0","19~1~0","20~0~0","20~2~0","29~0~0"].includes(d.key)){const rs=Object.values(records()).filter(r=>r.descriptorKey===d.key);return B("pack","Открыть единый комплект ИД","primary")+rs.map(r=>B("f:doc:"+r.key,r.fields.number+" · "+r.status)).join(" ")}
+  const existing=Object.values(records()).filter(r=>canRead(r)&&(r.descriptorKey===d.key||r.uses?.some(u=>u.key===d.key)||r.seed&&r.code===d.code&&r.type===d.type));
+  const compatible=Object.values(records()).filter(r=>canRead(r)&&r.type===d.type&&(r.final||r.seed)&&!existing.includes(r));
+  const openAction=api.running()&&api.step()==="gopen:"+d.key?api.step():"f:new:"+d.key;
+  return existing.map(r=>B("f:doc:"+r.key,"Открыть · "+r.fields.number+" · "+r.status)).join(" ")+Object.values(pending()).filter(r=>r.descriptorKey===d.key).map(r=>B("f:doc:"+r.key,"Продолжить черновик")).join(" ")+B(openAction,d.type==="result"?"Зафиксировать результат":"Создать / зарегистрировать","",!canOperate(d))+
+   (compatible.length&&canOperate(d)?'<details><summary>Использовать существующий экземпляр</summary>'+compatible.map(r=>B("f:reuse:"+encodeURIComponent(d.key)+"|"+encodeURIComponent(r.key),r.fields.number+" · v"+r.version)).join(" ")+'</details>':"");
+ }
+ function formsScreen(){
+  seedSources();const s=S(),r=selectedRecord();if(r){if(s.recordVersion!=null){const v=r.versions[s.recordVersion];return B("f:recordversion:back","К текущей версии")+(v.journal?"<p>Запись журнала: "+E(v.journal.title+" · v"+v.journal.version)+"</p>":"")+fullPaper(r.type,r.title,v.fields,v.linkSnapshot||[])}return recordView(r)}
+  const x=api.model.steps.find(t=>t.code===s.formStep);
+  const top='<div class="row">'+B("f:all","Все шаги")+B("f:records","Реестр учебных записей")+B("f:back","К предыдущему экрану","push")+'</div><h1>Документы и результаты шагов СМР</h1><p>Позиции из выходов исходной схемы; применимость и назначение ролей уточняются. Регистрация внешнего результата не означает его создание в СИД.</p>';
+  if(s.recordList){
+   const all=Object.values(records()).filter(canRead),f=s.recordFilters||{},select=(k,vals)=>'<select data-record-filter="'+k+'"><option value="">Все '+k+'</option>'+vals.map(v=>'<option '+(f[k]===v?'selected ':'')+'value="'+E(v)+'">'+E(v)+'</option>').join("")+'</select>';
+   return top+'<div class="row"><input data-record-filter="search" placeholder="Поиск по номеру, ID или названию" value="'+E(f.search||"")+'">'+select("type",[...new Set(all.map(r=>r.type))])+select("step",[...new Set(all.map(r=>r.code))])+select("status",[...new Set(all.map(r=>r.status))])+'</div><div class="box"><table><thead><tr><th>Документ / ID</th><th>Тип</th><th>Шаг</th><th>Версия / состояние</th></tr></thead><tbody>'+all.map(d=>'<tr data-doc-row="1" data-doc-type="'+E(d.type)+'" data-doc-step="'+E(d.code)+'" data-doc-status="'+E(d.status)+'" '+(matchesRecord(d,f)?"":"hidden")+'><td>'+B("f:doc:"+d.key,d.fields.number||d.title)+'<br><small>'+E(d.key+' · '+d.title)+'</small></td><td>'+E(d.type)+'</td><td>'+E(d.code)+'</td><td>'+E("v"+d.version+" · "+d.status)+'</td></tr>').join("")+'</tbody></table></div>'
+  }
+  if(!x)return top+'<div class="grid">'+api.model.steps.map(t=>'<article><small>Шаг '+E(t.code)+' · '+E(t.actor)+'</small><h3>'+E(t.title)+'</h3><p>'+rows.filter(d=>d.code===t.code).length+' позиций</p>'+B("f:step:"+t.code,"Открыть результаты")+'</article>').join("")+'</div>';
+  return top+'<h2>Шаг '+E(x.code)+' · '+E(x.title)+'</h2><p>'+E(x.actor)+'</p><details><summary>Входные данные и операции</summary><div style="white-space:pre-line">'+E(x.input+"\n"+x.action)+'</div></details><div class="row">'+rules.filter(r=>r[1].split(" ").includes(x.code)).map(r=>B("req"+r[0],ft(r[0]))).join(" ")+'</div>'+api.table(["Выход / категория","Действие"],rows.filter(d=>d.code===x.code).map(d=>[E(d.title)+'<br><small>'+E(d.category)+(d.source!==d.title?" · "+E(d.source):"")+'</small>',rowButton(d)]));
+ }
+ function matchesRecord(d,f){return (!f.search||[d.key,d.title,d.fields.number].join(" ").toLowerCase().includes(f.search.toLowerCase()))&&(!f.type||f.type===d.type)&&(!f.step||f.step===d.code)&&(!f.status||f.status===d.status)}
+
+ function inspectionAction(n){const s=S(),i=api.inspections.find(x=>x[0]===n),key=actForInspection(n);if(key)return B("f:doc:"+key,"Открыть "+(records()[key]?.fields?.number||"АОСР"),"primary");const accepted=i&&["Принято","Частично"].includes(i[3]),reason=!accepted?"Требуется положительный результат инспекции":s.role!==0?"Создание доступно подрядчику":"";return B("create","Создать АОСР","primary",!!reason)+(reason?'<div class="notice">'+E(reason)+'</div>':"")}
+ function registryAction(n){const s=S(),i=api.inspections.find(x=>x[0]===n),key=actForInspection(n);return key?B("f:doc:"+key,records()[key]?.fields?.number||"АОСР"):i&&["Принято","Частично"].includes(i[3])?B("f:inspection:"+n,"Создать АОСР","",s.role!==0):"—"}
+ function openPrimary(n=null){const s=S();if(!n&&s.version){s.id=s.actId;s.page="act";s.tab=2;s.catalog=false;api.draw();return}
+ n=n||s.id||"125";const key=actForInspection(n);if(key){activateAct(key);s.tab=2;s.catalog=false;api.draw();return}
+ if(api.running()){if(api.step()==="i"+n)return api.handle("i"+n);if(api.step()==="create"&&s.id===n){s.page="inspection";return api.handle("create")}api.message("Продолжите текущий учебный шаг или выйдите в свободный режим.");api.draw();return}
+ s.id=n;s.page="inspection";s.tab=2;s.catalog=false;api.draw()}
+ function otherAosr(n){return openPrimary(n)}
+
+ function handle(a){
+  const s=S();
+  if(a==="f:primary")return openPrimary();
+  if(a.startsWith("f:inspection:"))return openPrimary(a.slice(13));
+  if(a.startsWith("f:other-aosr:"))return otherAosr(a.slice(13));
+  if(a.startsWith("func")){
+   const n=Number(a.slice(4));if(n===1){openForms("18");api.draw();return}
+   if(n===0||!s.version)return openPrimary();
+   if(n===11&&!api.running())return api.handle("view");
+   s.page="act";s.id=s.actId;s.tab=2;s.catalog=false;api.draw();
+   api.query(["#ff-head","#ff-head","#ff-head","#ff-head","#ff-rd","#ff-mtr","#ff-mtr","#ff-proof","#ff-refs","#ff-save","#ff-save","#ff-save"][n]||"#ff-head")?.scrollIntoView?.({block:"start"});return;
+  }
+  if(!a.startsWith("f:"))return api.handle(a);
+  api.message("");
+  if(a==="f:all")openForms();
+  else if(a==="f:back")backForms();
+  else if(a==="f:records"){openForms();s.recordList=true}
+  else if(a.startsWith("f:step:"))openForms(a.slice(7));
+  else if(a==="f:steps"){s.recordId=null;s.recordList=false;delete s.recordVersion}
+  else if(a.startsWith("f:packdoc:")){s.packDoc=a.slice(10);if(!s.packItems[s.packDoc])return;const x=s.packItems[s.packDoc];if(x.type&&x.type!=="aosr"){if(!canRead(x)){api.message("Доступ к РД ограничен.");api.draw();return}s.packRecord=x; s.page="packrecord"}else s.page="packversion";s.tab=2}
+  else if(a.startsWith("f:packadd:")){const id=a.slice(10),r=records()[id];if(s.role!==0||!r||r.act||r.eventRecord||!(r.final||r.seed))return;s.packItems[id]={id,version:r.version,type:r.type,snapshot:{fields:clone(r.fields),links:clone(r.linkSnapshot||[]),title:r.title,journal:r.journal?clone(r.journal):null}};s.page="pack";s.audit=false}
+  else if(a.startsWith("f:packremove:")){if(s.role!==0)return;const id=a.slice(13);delete s.packItems[id];if(s.activeDoc===id)delete s.included;s.audit=false}
+  else if(a==="f:packreturn"||a==="f:packaccept"||a==="f:packtransfer"){packageOperation(a.slice(2))}
+ else if(a.startsWith("f:source:")){const id=decodeURIComponent(a.slice(9)),x=savedRefs().find(x=>x.id===id)||refs().find(x=>x.id===id);openSource(x)}
+ else if(a.startsWith("f:recordsource:")){const id=decodeURIComponent(a.slice(15)),r=selectedRecord(),x=r&&(r.final?r.linkSnapshot?.find(x=>x.id===id):r.links?.[id]?.pinned||refs(r.key).find(x=>x.id===id));openSource(x)}
+ else if(a==="f:sourceback"){Object.assign(s,s.sourceReturn||{page:"act",tab:2});delete s.sourceView;delete s.sourceReturn}
+ else if(a.startsWith("f:new:")){const d=descriptor(a.slice(6));if(!d)return;const r=ensureRecord(d);if(r)openForms(d.code,r.key)}
+  else if(a.startsWith("f:reuse:")){const [key,id]=a.slice(8).split("|").map(decodeURIComponent),d=descriptor(key),r=records()[id];if(d&&r&&canOperate(d)&&r.type===d.type&&(r.seed||r.final)){(r.uses||=[]).push({key,code:d.code,role:roles[s.role],version:r.version});api.message("Использован существующий экземпляр "+r.key)}}
+  else if(a.startsWith("f:doc:")){const k=a.slice(6),r=records()[k]||pending()[k];if(r&&!canRead(r)){api.message("Доступ к РД ограничен для другой организации подрядчика.");api.draw();return}if(r?.act){if(api.running()&&s.activeDoc!==k){api.message("В учебном маршруте выбран другой экземпляр акта.");api.draw();return}activateAct(k);s.tab=2;s.catalog=false;api.draw();return}if(!r)return;openForms(r.code,k)}
+  else if(a.startsWith("f:refreshrecord:")){const r=selectedRecord();if(r&&canEdit(r))refreshPin(r.links||(r.links={}),decodeURIComponent(a.slice(16)),r.key)}
+  else if(a==="f:version"){const r=selectedRecord();if(r?.final&&!r.seed&&!r.eventRecord&&canOperate(r.descriptor)){(r.versions||=[]).push({version:r.version,fields:clone(r.fields),status:r.status,linkSnapshot:clone(r.linkSnapshot||[]),journal:r.journal?clone(r.journal):null});r.version++;r.final=false;r.status="Черновик новой версии";r.preview=false}}
+  else if(a.startsWith("f:recordversion:")){const v=a.slice(16);if(v==="back")delete s.recordVersion;else s.recordVersion=Number(v)}
+  else if(a==="f:preview"){const r=selectedRecord();if(r)r.preview=!r.preview}
+  else if(a==="f:save"||a==="f:finish"){finishRecord(selectedRecord(),a==="f:finish");
+  }else if(a.startsWith("f:refreshref:")&&api.editable()){refreshPin(primaryRefs(),decodeURIComponent(a.slice(13)),s.activeDoc);markEdited();api.message("Версия источника обновлена. Проверьте и обновите реквизиты при необходимости.");
+  }else if(a==="f:fillrefs"&&api.editable()){
+   const v=primaryForm(),selected=savedRefs().filter(r=>r.ref),groups={p2:selected.filter(r=>r.type==="rd"),p3:selected.filter(r=>r.type==="quality"),p4:selected.filter(r=>!["rd","quality","norm","ppr"].includes(r.type))};
+   for(const [k,list] of Object.entries(groups))if(list.length){const val=list.map(x=>[x.title,x.fields?.developer,x.fields?.quality,x.fields?.coordinates,x.fields?.result].filter(Boolean).join(" · ")).join("; ");if(v[k]&&v[k]!==s.formAuto?.[k]&&!confirm("Поле заполнено вручную. Заменить его реквизитами выбранных источников?"))continue;v[k]=k==="p3"&&s.mat!=null?"Арматура А500С · "+api.materials[s.mat]+"; "+val:val;(s.formAuto||(s.formAuto={}))[k]=v[k];(s.formOrigins||(s.formOrigins={}))[k]="Выбранный источник"}
+   markEdited();api.message("Обновлены реквизиты из отмеченных ссылок; проверьте значения.");
+  }
+  api.draw();
+ }
+ function input(e){
+  const el=e.target,k=el.dataset?.formField,c=el.dataset?.formContext;if(el.dataset?.recordFilter==="search"){const f=S().recordFilters||(S().recordFilters={});f.search=el.value;for(const row of api.modal.querySelectorAll("[data-doc-row]"))row.hidden=!!f.search&&!row.textContent.toLowerCase().includes(f.search.toLowerCase())||!!f.type&&f.type!==row.dataset.docType||!!f.step&&f.step!==row.dataset.docStep||!!f.status&&f.status!==row.dataset.docStatus;api.remember();return}
+  if(k&&c==="primary"&&api.editable()){primaryForm()[k]=el.value;(S().formOrigins||(S().formOrigins={}))[k]="Ручной ввод";markEdited();api.remember()}
+  if(k&&c==="record"){const r=selectedRecord();if(r&&canEdit(r)){r.fields[k]=el.value;r.status="Черновик";r.savedAt=null;api.remember()}}
+ }
+ function change(e){
+  const el=e.target,d=el.dataset||{};
+  if(d.recordFilter&&d.recordFilter!=="search"){(S().recordFilters||(S().recordFilters={}))[d.recordFilter]=el.value;api.draw();return}
+  if(d.journalParent){const r=selectedRecord(),j=records()[el.value];if(r&&r.type==="journalEntry"&&canEdit(r)&&j?.type==="journal"&&j.final){r.journal={id:j.id,version:j.version,title:j.fields.number,mode:j.fields.journalMode||"Форма ведения уточняется"};if(r.journal.mode!=="СИД · учебная гипотеза")r.mode="register";api.remember();api.draw()}return}
+  if(d.recRef){const r=selectedRecord();if(r&&canEdit(r)){pin(r.links||(r.links={}),d.recRef,d.ffKind,el.checked,r.key);api.remember();api.draw()}return}
+  if(d.ffRef&&api.editable()){pin(primaryRefs(),d.ffRef,d.ffKind,el.checked,S().activeDoc);markEdited();api.remember();api.draw()}
+  if(d.ffMode){const r=selectedRecord();if(r&&canEdit(r)){if(r.type==="result"&&el.value!=="result"){api.message("Недокументарный результат фиксируется, а не формируется как документ.");api.draw();return}if(ownerRole(r.descriptor)===null&&el.value==="create"){api.message("Внешний результат регистрируется или фиксируется.");api.draw();return}r.mode=el.value;r.status="Черновик";r.savedAt=null;api.remember()}}
+ }
+ api.modal.addEventListener("input",input);api.modal.addEventListener("change",change);
+ return {act,paper,snapshot,issues,apply,handle,inspectionAction,registryAction,formsScreen,rows,allFields,primaryForm,primaryRefs,savedRefs,ensureRecord,openForms,input,change,seedSources,refs,finishRecord,ownerRole,canEdit,recordView,coverageView,packRecordView,eventRecord,sourceVersionView};
+})({state:()=>s,model:MODEL,esc,btn,table,inspections,sheets,materials,nextWork,roles,choices,quality,actions,history,editable,apply,snapshot,issues,handle,running,step,modal,query:$,draw:()=>draw(),remember:()=>remember(),message:x=>{message=x}})
+apply=formLayer.apply; snapshot=formLayer.snapshot; issues=formLayer.issues; act=formLayer.act; paper=formLayer.paper; handle=formLayer.handle;
+// Ролевые цели: источники MODEL и концепция UC-01–10. Назначения являются учебными гипотезами.
+const roleScenarioSpecs=[
+ ['11','11~0~1','Зарегистрировать полученный документ качества',0,4,'UC-01'],
+ ['14','14~0~0','Зарегистрировать исполнительную схему',0,5,'UC-01 / UC-03'],
+ ['16','16~0~0','Внести запись в существующий журнал работ',0,13,'UC-04'],
+ ['1','1~1~0','Получить утверждённый перечень ИД',0,12,'UC-01'],
+ ['1','1~0~0','Получить рабочую документацию',0,6,'UC-01'],
+ ['4в','4в~0~0','Учесть назначение и полномочия представителей',0,8,'UC-01'],
+ ['9','9~0~0','Оформить акт разбивки осей',0,14,'UC-03'],
+ ['10','10~0~1','Учесть результат входного контроля',0,4,'UC-03'],
+ ['12','12~r0','Зафиксировать результат проверки СК заказчика',1,3,'UC-03'],
+ ['12','12~0~0','Зарегистрировать замечание или предписание СК',1,3,'UC-03'],
+ ['18','18~1~1','Оформить АОСК',0,14,'UC-02 · аналогия, требует сверки'],
+ ['18','18~1~2','Оформить АОУСИТО',0,14,'UC-02 · аналогия, требует сверки'],
+ ['19','19~0~0','Оформить замечания ПКИД к комплекту',4,17,'UC-10'],
+ ['19','19~1~0','Зафиксировать результат проверки комплекта',4,17,'UC-10'],
+ ['29','29~1~0','Зарегистрировать акт передачи ИД',0,17,'UC-01 · роль уточняется'],
+ ['27','27~1~0','Получить протокол ПНР',0,5,'UC-01 · граница ПНР уточняется'],
+ ['14','14~2~0','Учесть протокол лабораторного контроля',0,5,'UC-01 / UC-03'],
+ ['12','12~1~0','СК заказчика: внести запись о проверке в ОЖР',1,3,'UC-04 · применимость уточняется'],
+ ['4г','4г~0~0','Открыть или зарегистрировать специальный журнал',0,13,'UC-01 / UC-04 · режим ведения уточняется'],
+ ['7','7~0~0','Получить акт освидетельствования ГРО',0,14,'UC-01'],
+ ['20','20~1~0','Учесть чертёж с надписью о соответствии работ',0,6,'UC-01 · порядок отметки уточняется']
+];
+const ucTrace={'UC-01':'FT-027; FT-025','UC-02':'FT-002; FT-010; FT-011','UC-03':'FT-013; FT-020; FT-027','UC-04':'FT-014; FT-012; FT-024','UC-05':'FT-007; FT-009; FT-015','UC-06':'FT-015; FT-023','UC-07':'FT-016; FT-025; FT-026','UC-08':'FT-012; FT-023; FT-024; FT-025','UC-09':'FT-007; FT-008; FT-015','UC-10':'FT-003; FT-005; FT-015; FT-023'};
+const unresolvedScenarioSpecs=[];
+for(const [code,key,title,role,area,uc] of roleScenarioSpecs){
+ const d=formLayer.rows.find(r=>r.key===key&&r.code===code&&r.type!=="aosr");
+ if(!d){unresolvedScenarioSpecs.push({code,title,reason:"Не найден выход в MODEL"});continue}
+ const a="gopen:"+d.key,b="gfinish:"+d.key,n=scenarios.length;
+ extraRoles[a]=extraRoles[b]=role;
+ tasks[a]=["Открыть карточку результата",d.title+" · шаг "+code+" · "+d.actor,null];tasks[b]=["Заполнить и зафиксировать результат","Внесите реквизиты, способ появления и применимые ссылки. Результат должен сохраниться в реестре.",null];
+ scenarios.push({id:"SC-"+String(n>=28?n+3:n+1).padStart(2,"0"),title,path:[a,b],result:"Сохранён конкретный экземпляр / результат операции",formStep:code,area,uc,source:"MODEL; назначение учебной роли уточняется"});areaScenarios[area].push(n);
+}
+const pkgGoals=[
+ ['SC-24','Оформить замечания ПКИД к комплекту','19','UC-10',['audit','packreturn'],'return',4,'19~0~0'],
+ ['SC-25','Принять предъявленный состав ИД','19','UC-10',['audit','packaccept'],'accept',4,'19~1~0'],
+ ['SC-26','ПКИД: направить проверенный комплект ИД','29','UC-07',['packtransfer'],'transfer',4,'29~0~0'],
+ ['SC-29','Определить применимый состав комплекта','20','UC-05',['packplan'],'plan',0,'20~0~0'],
+ ['SC-30','Предъявить комплект ИД','20','UC-06',['submit'],'submit',0,'20~0~0']
+];
+Object.assign(tasks,{packreturn:['Верните комплект на доработку','Укажите причину возврата по конкретному предъявлению',null],packaccept:['Зафиксируйте решение по предъявлению','Полнота состава не равна приёмке; выполните отдельное действие',null],packtransfer:['Зафиксируйте отправку принятого состава','Укажите адресата. Не утверждайте получение или хранение без основания.',null],packplan:['Зафиксируйте применимый состав','Укажите контекст и основание; позиции по учебному правилу',null]});
+Object.assign(extraRoles,{packreturn:4,packaccept:4,packtransfer:4,packplan:0});
+for(const [id,title,code,uc,path,setup,role,key] of pkgGoals){const n=scenarios.findIndex(x=>x.id===id),obj={id,title,path,result:'Результат сохранён в едином комплекте и истории',formStep:code,area:17,uc,source:'MODEL; ФТ v0.3; учебная гипотеза',packageGoal:true,packageSetup:setup,outputKey:key};if(n<0){areaScenarios[17].push(scenarios.length);scenarios.push(obj)}else scenarios[n]=obj}
+const pilotUC=['UC-02','UC-01','UC-08','UC-08','UC-08','UC-08','UC-05','UC-09','UC-02','UC-08','UC-02 / UC-08 / UC-05 / UC-06 / UC-09'];pilotUC.forEach((v,i)=>{scenarios[i].uc=v;scenarios[i].source='Концептуальная связь, не замена ID пилота'});
+const scenarioIdOrder=scenarios.map(c=>c.id);
+scenarios.sort((a,b)=>Number(a.id.slice(3))-Number(b.id.slice(3)));
+for(const group of areaScenarios){for(let i=0;i<group.length;i++)group[i]=scenarios.findIndex(c=>c.id===scenarioIdOrder[group[i]]);}
+formLayer.seedSources();
+if(s.version&&s.included&&!Object.keys(s.packItems).length){const v=s.versions.find(x=>x.v===s.included)||(s.version===s.included?snapshot():null);if(v){s.packItems[s.activeDoc]={id:s.activeDoc,version:s.included,snapshot:clone(v)};message='Прежний состав перенесён по доступным данным. Исторические предъявления без снимков не восстановлены.'}}
+if(s.tour){if(!scenarios[s.tour.n]||!Number.isInteger(s.tour.pos)||s.tour.pos<0||s.tour.pos>scenarios[s.tour.n].path.length){s.tourRecovery=clone(s.tour);s.tour=null;storageNotice+=(storageNotice?" ":"")+"Неподдерживаемый маршрут сохранён в резервных данных учебного контекста; документы сохранены."}else{s.tour.results||=[];s.tour.skip||=[];s.tour.mode||='all';if(!('chosenRole' in s.tour))s.tour.chosenRole=null}}
+saveAct();
 if(location.hash==='#sid-demo')show()
 })()
 </script>
