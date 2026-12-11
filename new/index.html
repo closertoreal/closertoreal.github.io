@@ -1141,4 +1141,506 @@ html body .diagram .node .sd08-marker{display:block;font-size:9px;margin-top:3px
 }, function fingerprint(steps,refs){const s=JSON.stringify([steps.map(x=>[x.code,x.title,x.actor,x.input,x.action,x.output,x.otherOutput||""]),refs]);let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return (h>>>0).toString(16);});
 </script>
 
+<style>
+.ft-related{outline:3px solid #00957e;outline-offset:1px}
+#diagram.ft-mute .node:not(.ft-related){opacity:.28}
+#diagram.ft-hide .node:not(.ft-related){display:none}
+.ft-entry{font:600 12px Arial;background:#086c61;color:white;border:0;border-radius:6px;padding:8px;cursor:pointer}
+#start .ft-entry{margin-top:12px;width:100%}
+</style>
+<script>
+(()=>{
+const host=document.createElement('div')
+document.body.append(host)
+const ui=host.attachShadow({mode:'open'})
+ui.innerHTML=`<style>
+*{box-sizing:border-box}
+dialog{border:none;margin:auto;padding:0;width:97vw;height:95vh;max-width:none;max-height:none;border-radius:14px;background:#f2f5f8;color:#183245;font:14px/1.48 Inter,Arial,sans-serif}
+dialog::backdrop{background:#112d4099}
+dialog.full{width:100vw;height:100dvh;border-radius:0}
+header,nav,.row,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{background:#112e43;color:white;padding:13px 18px}
+header strong{font-size:18px;margin-right:8px}
+header button{background:#25475c;border-color:#416073;color:white}
+button,input,select{font:inherit;border:1px solid #cedae1;border-radius:7px;padding:8px 11px;background:white;color:inherit;max-width:100%}
+button{cursor:pointer;font-weight:550;font-size:13px;text-align:left}
+button:hover{border-color:#168575;background:#e8f7f4;color:#075e53}
+button:disabled{opacity:.55;cursor:default}
+.primary,.primary:hover{color:white;background:#067867;border-color:#067867}
+.active,.tag{background:#d9f3ea;color:#075c51;border-color:transparent}
+.tag{display:inline-block;font-size:12px;padding:4px 9px;border-radius:6px}
+.layout{display:flex;min-height:0;flex:1}
+dialog[open]{display:flex;flex-direction:column}
+aside,main,section{overflow:auto;min-width:0}
+aside{background:white;border-right:1px solid #dce5eb;width:228px;flex:none;padding:17px 10px}
+aside button{display:block;width:100%;border:0;padding:9px;font-weight:500}
+aside .sub{padding-left:22px;font-size:12px}
+main{flex:1;padding:20px 24px 70px}
+section{width:var(--width,335px);max-width:48%;background:white;padding:18px;border-left:1px solid #d5e0e5;flex:none}
+section.fold{width:64px;padding:10px}
+h1,h2,h3,p{margin:0 0 12px}
+h1{font-size:23px;line-height:1.28;letter-spacing:-.4px}
+h2{font-size:17px}h3{font-size:14px}
+small,.muted{color:#566d7c;font-size:12px}
+nav{margin:14px 0;border-bottom:1px solid #cfdae2}
+nav button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px}
+nav .active{border-bottom-color:#087867;background:transparent}
+.box,article{background:white;border:1px solid #dce4ea;border-radius:10px;padding:16px;margin:12px 0;overflow:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px}
+.grid article{margin:0;display:flex;flex-direction:column;align-items:start}
+.grid article button{margin-top:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e1e9ed;vertical-align:middle}
+th{font-size:12px;color:#516875;background:#f5f8fa}
+.notice,output{display:block;background:#fff3d9;color:#774710;padding:10px 12px;border-radius:7px;margin:10px 0}
+output:empty{display:none}
+.row{margin:8px 0}.push{margin-left:auto}
+progress{accent-color:#07826f;width:100%;height:9px}
+.focus{outline:3px solid #00a78d;outline-offset:2px;box-shadow:0 0 0 5px #9becdd55,0 0 0 2500px #142c4014;position:relative;z-index:1}
+.hint{display:block;color:#036756;font-size:12px;font-weight:bold;margin:7px 0}
+section ol{padding-left:24px;color:#647888;font-size:13px}
+li{padding:4px 0}
+li.now{color:#007060;font-weight:bold}
+summary{cursor:pointer;font-weight:600}
+details{margin:12px 0}
+label{display:block;margin:6px 0}
+.paper{max-width:760px;margin:14px auto;background:white;padding:32px;font:16px/1.6 Georgia,serif}
+.paper h2{text-align:center}
+@media(max-width:1100px){aside{width:180px}main{padding:14px}section{width:290px}}
+@media(max-width:780px){.layout{flex-direction:column}aside,section{width:100%;max-width:none;max-height:34vh}header{padding:7px}aside{max-height:16vh}section.fold{height:58px}}
+</style><dialog aria-label="Прототип СИД"></dialog>`
+const modal=ui.querySelector('dialog')
+const $=q=>ui.querySelector(q)
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(a,t,c='',disabled=false)=>`<button data-a="${a}" class="${c}" ${disabled?'disabled':''}>${esc(t)}</button>`
+const table=(heads,rows)=>`<div class="box"><table><thead><tr>${heads.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`
+const areas=['Инспекции','БД КФО','Предписания','Замечания','Поставки МТР','Исполнительная документация','Рабочая документация','Сварочные работы','Допускная документация','Разрешительная документация','Общие возможности','Интеграции']
+const groups=['Настройка ИД','Учёт ИД','Формирование ИД','Оформление ИД','Комплектование ИД','Приёмка и передача','Мониторинг ИД']
+const functions=['Создать АОСР из инспекции','Выбрать шаблон','Перенести сведения','Заполнить участников','Выбрать редакцию РД','Добавить МТР','Связать документы качества','Указать результаты испытаний','Собрать приложения','Проверить поля','Сохранить черновик','Посмотреть акт']
+const links=['15 18','16 18 20','12 17','18 19 20','8 11 10','15 18 20 19 29','1 16 18','16 14','5','0 30','5 18 19','1 10 29','15 20','15 20','15 18','18 19','20','20 19 29','19 20 29']
+const substeps={15:['15.1','15.2'],18:['18.1','18.5','18.6','18.7'],20:['20.1','20.2','20.3','20.4'],19:['19.1','19.2','19.3']}
+const areaScenarios=[[0,8,10],[8],[ ],[3,4],[1],[10],[0],[],[],[],[5],[],[0],[1],[0,1,8,10],[2,3,4,5,9],[6],[7],[7]]
+const roles=['Инженер ПТО подрядчика','Строительный контроль','Подписант подрядчика','Подписант заказчика','Специалист ПКИД','Другой подрядчик']
+const inspections=[
+ ['123','Бетонная подготовка','Ф-1','Принято','12 м³','12 м³'],
+ ['124','Армирование','Ф-2','Принято','3 т','3 т'],
+ ['125','Армирование','Ф-1','Принято','2,5 т','2,5 т'],
+ ['126','Армирование','Ф-3','Замечания','2 т','0 т'],
+ ['127','Армирование','Ф-1 · оси 1–2','Частично','2,5 т','1,5 т'],
+ ['128','Армирование','Ф-4','Ожидает осмотра','2 т','—']]
+const sheets={5:'План фундаментов',12:'Армирование Ф-1',13:'Армирование Ф-2',14:'Армирование Ф-3'}
+const materials=['Ø16 · П-014 · 48215','Ø16 · П-015 · 48236','Ø16 · П-016 · 48251','Ø20 · П-017 · 48278']
+const nextWork=['Бетонная подготовка','Армирование Ф-2','Бетонирование Ф-1','Обратная засыпка']
+const questions=['При каких статусах доступно создание акта?','Допустим ли проект акта до осмотра?','Сколько актов допускается на одну инспекцию?','Можно ли объединить несколько инспекций в одном акте?','Какие ещё два способа создания АОСР предусмотрены?','Какие реквизиты переносятся автоматически?','Какие поля можно менять вручную?','Кто определяет состав подписантов?','Как связать принятую часть объёма с актом?','Какие замечания препятствуют подписанию?','Как оформляется исправление подписанной версии?','Кто контролирует применимость редакции РД?','Какие приложения включаются автоматически?']
+const rules=[
+ [1,'15 18','Связать инспекцию с работой, РД и объёмом','Проверить принятую часть отдельно от предъявленной',8],
+ [2,'15 18','Создать АОСР из инспекции с переносом сведений и переходом в обе стороны','Открыть акт и вернуться к той же инспекции',0],
+ [3,'16 18','Сопоставить позицию БД КФО и принятый объём','Повтор не удваивает объём',8],
+ [5,'18 19','Адресовать замечание версии и сохранить повторную проверку','Виден ответ и исходная версия',9],
+ [6,'10 11 16','Связать партию с паспортом или сертификатом','Чужая партия не закрывает позицию',5],
+ [7,'15 20','Применить проектный перечень документов','Видно основание каждой позиции',12],
+ [8,'20 19','Контролировать комплектность по участку и приложениям','Показать недостающие документы',12],
+ [9,'20 29','Организовать ИД по титулу и тому','Идентификатор акта сохраняется',12],
+ [10,'15 18','Заполнить применимый шаблон из источников','Видны источник поля и редакция',6],
+ [11,'18 20','Формировать реестр качества по условию образца','Сравнить пять и шесть документов',12],
+ [12,'18 19','Фиксировать решения и подписи версии','Подписи сохраняются у своей версии',7],
+ [15,'20 19','Сохранить предъявленный состав','Воспроизвести версию после исправления',10],
+ [18,'1 16','Открывать только назначенные подрядчику чертежи','Проверить роль другого подрядчика',11],
+ [19,'1 16 18','Сохранить фактическую редакцию РД','Выпуск новой редакции сохраняет прежнюю связь',11],
+ [23,'5 18 19','Учитывать полномочия при выборе действий','Чтение не даёт права подписать',7],
+ [25,'29 31','Сохранять оформленные версии и приложения','Открыть предыдущую подписанную версию',10]]
+const ft=n=>'FT-'+String(n).padStart(3,'0')
+const tasks={
+ 'i125':['Откройте ИН-00125','Найдите принятое армирование Ф-1 в реестре',1],
+ 'i127':['Откройте ИН-00127','Выберите частично принятый участок в осях 1–2',3],
+ create:['Создайте АОСР','Перенесите принятую часть работ в черновик',2],
+ 'sheet12':['Выберите лист 12','Нужна схема армирования Ф-1 из 001-КЖ, редакция 2',19],
+ mat1:['Укажите партию П-015','В журнале применения указаны Ø16, плавка 48236',6],
+ cert1:['Приложите сертификат №125','Сверьте партию и плавку с журналом применения',6],
+ geo:['Добавьте исполнительную схему','Схема ИС-07 относится к Ф-1',8],
+ next2:['Укажите бетонирование Ф-1','Выберите последующую работу для этого фундамента',10],
+ save:['Сохраните черновик','Зафиксируйте значения перед проверкой',10],
+ check:['Проверьте заполнение','Убедитесь, что обязательные данные заполнены',10],
+ send:['Направьте на проверку','Передайте версию строительному контролю',12],
+ reject:['Верните с замечанием','Инженер ПТО должен уточнить границы участка',5],
+ fix:['Уточните границы работ','Добавьте оси 1–2 по замечанию проверяющего',5],
+ approve:['Согласуйте акт','Подтвердите проверку исправленной версии',12],
+ sign1:['Подпишите за подрядчика','Подпись относится только к представленной версии',12],
+ sign2:['Подпишите за заказчика','Завершите демонстрационное подписание',12],
+ revise:['Создайте новую версию','Сохраните подписанный исходник для истории',25],
+ view:['Откройте представление акта','Сверьте версию, подписи и приложения',25],
+ include:['Включите акт в комплект','Закройте позицию по армированию Ф-1',7],
+ submit:['Предъявите комплект','Зафиксируйте состав для предварительной проверки',15],
+ audit:['Проверьте комплектность','Определите, каких подтверждений недостаёт',8]}
+const draft='i125 create sheet12 mat1 cert1 geo next2 save'
+const scenarios=[
+ ['Создать АОСР из инспекции',draft,'Сохранён черновик по Ф-1'],
+ ['Подобрать документы качества','mat1 cert1','Сертификат соответствует партии'],
+ ['Направить на проверку','check send','Версия передана на проверку'],
+ ['Вернуть с замечанием','reject','Замечание зарегистрировано'],
+ ['Устранить замечание','fix save check send','Исправление предъявлено'],
+ ['Подписать АОСР','sign1 sign2','Версия подписана двумя участниками'],
+ ['Включить акт в комплект','view include','Позиция АОСР закрыта'],
+ ['Проверить комплектность','audit','Установлены недостающие документы'],
+ ['Оформить принятую часть',draft.replace('125','127'),'Черновик на 1,5 т из 2,5 т'],
+ ['Исправить подписанный акт','revise fix save','Исходная версия сохранена'],
+ ['Полный путь АОСР',draft+' check send reject fix save check send approve sign1 sign2 view include submit audit','Подписанная версия включена в проверенный комплект']
+].map(([title,path,result],i)=>({title,path:path.split(' '),result,id:'SC-'+String(i+1).padStart(2,'0')}))
+const key='sid.webft01.v1'
+function fresh(){return {page:'list',area:14,tab:2,role:0,id:'125',phase:'',version:0,log:[],versions:[],signs:[],snapshots:[],extra:0,archive:[],rd:2,tour:null,done:[],sources:true}}
+let s=fresh(),message='',hint=false,fold=false,tree=true,solo=false
+try{const old=JSON.parse(localStorage.getItem(key));if(old?.log)s=old}catch{}
+function remember(){try{localStorage.setItem(key,JSON.stringify(s))}catch{message='Сохранение в этом браузере недоступно'}}
+const inspect=()=>inspections.find(x=>x[0]===s.id)
+const step=()=>s.tour&&scenarios[s.tour.n].path[s.tour.pos]
+const roleFor=a=>({reject:1,approve:1,sign1:2,sign2:3,audit:4})[a]??0
+const running=()=>s.tour&&!s.tour.paused&&step()
+const editable=()=>s.phase==='Черновик'&&s.role===0
+function log(action,before){
+ s.log.push([new Date().toLocaleTimeString('ru'),roles[s.role],action,before,s.phase||inspect()[3]])
+}
+function issues(){
+ const errors=[]
+ if(s.sheet!==12)errors.push('Проверьте лист армирования Ф-1')
+ if(s.mat!==1)errors.push('Требуется партия П-015')
+ if(s.cert!==1)errors.push('Отсутствует сертификат партии П-015')
+ if(!s.geo)errors.push('Отсутствует ИС-07')
+ if(s.next!==2)errors.push('Уточните последующую работу')
+ if(s.unresolved)errors.push('Осталось замечание к границам')
+ return errors
+}
+function snapshot(){return {v:s.version,phase:s.phase,signs:[...s.signs],id:s.id,sheet:s.sheet,mat:s.mat,cert:s.cert,geo:s.geo,next:s.next,extra:s.extra,axes:s.axes,note:s.note,rdUsed:s.rdUsed}}
+function apply(a){
+ const before=s.phase||inspect()[3]
+ const num=Number(a.match(/\d+$/)?.[0])
+ if(/^i\d/.test(a)){s.id=a.slice(1);s.page='inspection';return true}
+ if(a==='create'){
+  if(s.version||!['125','127'].includes(s.id)||s.role!==0)return false
+  Object.assign(s,{version:1,phase:'Черновик',actId:s.id,page:'act',rdUsed:2})
+ }else if(/^sheet|^mat|^cert|^next|^geo$|^fix$|^extra/.test(a)){
+  if(!editable())return false
+  if(a.startsWith('sheet'))s.sheet=num
+  if(a.startsWith('mat')){s.mat=num;delete s.cert;s.extra=0}
+  if(a.startsWith('cert')){s.cert=num;if(num!==1)message=wrong(a)}
+  if(a.startsWith('next'))s.next=num
+  if(a==='geo')s.geo=!s.geo
+  if(a==='fix'){s.axes=true;s.unresolved=false}
+  if(a.startsWith('extra'))s.extra=num
+  s.saved=s.checked=false
+ }else if(a==='save'&&editable()){s.saved=true;message='Черновик сохранён'}
+ else if(a==='check'&&editable()){
+  s.checked=issues().length===0&&s.saved
+  message=issues().join(' · ')||(!s.saved?'Сначала сохраните черновик':'Проверка пройдена')
+  if(!s.checked)return false
+ }else if(a==='send'&&editable()&&s.checked){s.phase='На проверке'}
+ else if(a==='reject'&&s.role===1&&s.phase==='На проверке'){
+  s.versions.push(snapshot());s.comment='Уточните границы армирования Ф-1 в осях 1–2, версия '+s.version
+  s.version++;s.phase='Черновик';s.unresolved=true;s.checked=s.saved=false
+ }else if(a==='approve'&&s.role===1&&s.phase==='На проверке')s.phase='Согласован'
+ else if(a==='sign1'&&s.role===2&&s.phase==='Согласован'){s.signs.push(roles[2]);s.phase='Частично подписан'}
+ else if(a==='sign2'&&s.role===3&&s.phase==='Частично подписан'){s.signs.push(roles[3]);s.phase='Подписан'}
+ else if(a==='revise'&&s.role===0&&s.phase==='Подписан'){
+  s.versions.push(snapshot());s.version++;s.phase='Черновик';s.signs=[];s.checked=s.saved=false;s.page='act'
+ }else if(a==='view'){s.id=s.actId;s.page='preview'}
+ else if(a==='include'&&s.role===0&&s.phase==='Подписан'){s.included=s.version;s.page='pack';s.audit=false}
+ else if(a==='submit'&&s.included&&s.role===0){s.snapshots.push(s.included);s.audit=false}
+ else if(a==='audit'&&s.role===4){s.audit=true}
+ else return false
+ const entry=a.startsWith('sheet')?'РД · лист '+num:a.startsWith('mat')?'Материал · '+materials[num]:a.startsWith('cert')?'Сертификат №'+(124+num):a.startsWith('next')?'Работа · '+nextWork[num]:a.startsWith('extra')?'Дополнительные документы · '+num:tasks[a]?.[0]||a
+ log(entry,before)
+ return true
+}
+function start(n,carry=false){
+ const previous=s
+ if(!carry){
+  s=fresh();s.done=previous.done;s.archive=previous.archive
+  const path=scenarios[10].path
+  const end=[0,3,8,10,11,16,18,21,0,18,0][n]
+  for(const a of path.slice(0,end)){s.role=roleFor(a);apply(a)}
+ }
+ if(carry&&n===7&&!s.snapshots.length)apply('submit')
+ s.page=n===7?'pack':s.page;s.area=14;s.tab=2;s.tour={n,pos:0,skip:[],history:[],solo,paused:false}
+ tree=false;fold=false;hint=false;message=''
+ s.role=roleFor(step())
+}
+function catalogue(){
+ return `<h1>Пройти сценарий</h1><p>Насосная станция · Армирование фундамента Ф-1 перед бетонированием</p>
+ <div class="row">${btn('guided','С подсказками',solo?'':'active')}${btn('solo','Самостоятельно',solo?'active':'')}
+ ${s.tour?btn('resume','Вернуться к текущему заданию'):''}</div>
+ <p class="muted">Новый запуск загружает учебную ситуацию заново. Для продолжения с текущими документами используйте переход после завершения.</p>
+ <div class="grid">${[10,0,1,2,3,4,5,6,7,8,9].map(n=>{
+ const c=scenarios[n],list=[...new Set(c.path.map(a=>roles[roleFor(a)]))]
+ return `<article><small>${c.id} · ${c.path.length} шаг. · ≈ ${Math.ceil(c.path.length/3)} мин</small><h2>${c.title}</h2><p>${list.join(' → ')}</p><p class="muted">${c.result}</p>${btn('run'+n,s.tour?.n===n?'Начать заново':s.done.includes(n)?'Пройдено · повторить':'Начать',n===10?'primary':'')}</article>`
+ }).join('')}</div>`
+}
+function guide(){
+ const t=s.tour,c=scenarios[t.n],a=step()
+ if(fold)return btn('fold','«','primary')
+ if(!a){
+ const next={0:2,2:3,3:4,5:6,6:7}[t.n]
+ return `<h2>${t.skip.length?'Есть пропущенные шаги':'Сценарий пройден'}</h2><p>${c.title}</p>
+ <p>${t.skip.length?'Пропущены шаги '+t.skip.join(', '):c.result}</p>
+ <p>Выполнено ${t.pos-t.skip.length} из ${c.path.length}</p>
+ <p>ИН-00${s.id} · ${s.phase?'АОСР-001 v'+s.version+' · '+s.phase:'Открыта инспекция'}${s.included?' · ИД-КЖ-001':''}</p>
+ <p>${[...new Set(c.path.map(k=>ft(tasks[k][2])))].join(', ')}</p>
+ <p>Инспекции · ИД · ${c.path.includes('mat1')?'Поставки МТР':'Оформление'}</p>
+ ${history()} ${btn('questions','Открытые вопросы')}
+ ${next!==undefined&&!t.skip.length?btn('continue'+next,'Далее · '+scenarios[next].title,'primary'):''}
+ ${btn('catalog','Все сценарии')}${btn('end','Свободный режим')}`
+ }
+ const [title,why,id]=tasks[a],r=rules.find(x=>x[0]===id)
+ const help=!t.solo||hint
+ return `<div class="row"><strong>${c.id} · Шаг ${t.pos+1} из ${c.path.length}</strong>${btn('fold','Свернуть','push')}</div>
+ <progress value="${t.pos}" max="${c.path.length}"></progress><h2>${c.title}</h2>
+ <span class="tag">${roles[s.role]}</span>
+ <div class="box"><h3>${help?title:'Задание'}</h3>${why}<p class="muted">${help?'Результат шага · '+(outcomes[a]||'Данные перенесены в акт'):''}</p></div>
+ ${btn('hint','Показать элемент','primary')} ${btn('skip','Пропустить')}
+ <div class="row">${btn('back','← Назад','',!t.pos)}${btn('repeat','Повторить шаг')}${btn('pause','Пауза')}</div>
+ <details ${help?'open':''}><summary>Шаги сценария</summary><ol>${c.path.map((k,i)=>`<li class="${i===t.pos?'now':''}">${t.skip.includes(i+1)?'↷ ':i<t.pos?'✓ ':''}${tasks[k][0]}</li>`).join('')}</ol></details>
+ ${btn('analytics',t.analytics?'Скрыть аналитику':'Показать аналитику')}
+ ${t.analytics?`<article><b>${ft(id)} · ${r[2]}</b><p>Шаги СМР · ${r[1]}</p><p>${r[3]}</p><p>Открыто · ${questions[r[4]]}</p>${btn('link'+r[1].split(' ')[0],'К процессу')}${btn('tab3','К требованиям')}</article>`:''}
+ <div class="row">${btn('restart','Сначала')}${btn('catalog','Другой сценарий')}${btn('end','Выйти')}</div>
+ <small>Учебные роли и условия переходов - гипотезы.</small>`
+}
+const outcomes={i125:'Открыта карточка ИН-00125',i127:'Видно, что принято 1,5 т',create:'Создан связанный черновик',save:'Черновик сохранён',check:'Заполнение проверено',send:'Акт поступил на проверку',reject:'Замечание связано с версией',fix:'Уточнены оси',approve:'Акт согласован',sign1:'Первая подпись',sign2:'Версия подписана',revise:'Новый черновик',view:'Открыт акт',include:'Закрыта позиция АОСР',submit:'Зафиксирован состав',audit:'Видны недостающие позиции'}
+function history(){
+ return '<details><summary>История действий · '+s.log.length+'</summary>'+s.log.slice().reverse().map(([time,role,a,b,c])=>`<p><small>${time} · ${role}</small><br>${esc(a)}<br>${esc(b)} → ${esc(c)}</p>`).join('')+'</details>'
+}
+function registry(){
+ return `<h1>Реестр инспекций</h1><p>Насосная станция · ООО «Подрядчик» · 11.12.2026</p>
+ <div class="row"><input id="find" placeholder="Номер, работа, конструкция" aria-label="Искать инспекцию"><select id="result"><option value="">Все результаты</option>${[...new Set(inspections.map(i=>i[3]))].map(x=>'<option>'+x+'</option>').join('')}</select></div>
+ ${table(['Инспекция','Работа','Фундамент','Результат','ИД'],inspections.map(([n,w,f,r])=>[btn('i'+n,'ИН-00'+n),w,f,s.retry&&n==='126'?'Повторно предъявлено':r,s.actId===n?btn('act','АОСР-001'):'—']))}`
+}
+function inspection(){
+ const [n,w,f,r,volume,accepted]=inspect()
+ const reason=s.version?'В пилоте один акт. Допустимая кратность требует решения.':n==='126'?'Требуется повторная проверка работ':n==='128'?'Осмотр ещё не проведён':!['125','127'].includes(n)?'Для этого предмета нет учебного шаблона':s.role?'Создание доступно инженеру ПТО':''
+ return `<h1>Инспекция ИН-00${n}</h1><span class="tag">${n==='126'&&s.retry?'Повторно предъявлено':r}</span>
+ ${table(['Предмет','Данные инспекции'],[['Объект','Производственный комплекс · Насосная станция'],['Подрядчик','ООО «Подрядчик» · инженер ПТО'],['Контроль','Представитель строительного контроля заказчика'],['Работа',w+' · '+f],['БД КФО · КФО-'+n,'Предъявлено '+volume+' · принято '+accepted],['РД',s.role===5?'Доступ ограничен':n==='128'?'Чертёж уточняется':'001-КЖ · лист '+({123:5,124:13,126:14}[n]||12)+' · ред. 2'],['Замечания',n==='126'?'Устранить смещение арматуры':'Нет'],['Документы ИД',s.actId===n?btn('act','АОСР-001 · v'+s.version):'—']])}
+ ${n==='126'&&!s.retry?btn('retry','Зафиксировать устранение и предъявить повторно'):''}
+ ${btn('create','Создать АОСР','primary',!!reason)} ${reason?`<div class="notice">${reason}</div>`:''}
+ <p class="muted">Условия доступности приняты для демонстрации.</p>`
+}
+function choices(title,source,prefix,items,current){
+ return `<article><h3>${title}</h3>${s.sources?'<small>'+source+'</small>':''}<div class="row">${Object.entries(items).map(([k,v])=>btn(prefix+k,(Number(k)===current?'✓ ':'')+v,Number(k)===current?'active':'',!editable())).join('')}</div></article>`
+}
+function actions(){
+ const controls=[]
+ if(editable())controls.push(btn('save','Сохранить черновик'),btn('check','Проверить'),btn('send','Направить на проверку','primary',!s.checked))
+ if(s.role===1&&s.phase==='На проверке')controls.push(btn('reject','Вернуть · уточнить оси 1–2'),btn('approve','Согласовать','primary'))
+ if(s.role===2&&s.phase==='Согласован')controls.push(btn('sign1','Подписать за подрядчика','primary'))
+ if(s.role===3&&s.phase==='Частично подписан')controls.push(btn('sign2','Подписать за заказчика','primary'))
+ if(s.phase==='Подписан'&&!s.role)controls.push(btn('revise','Создать новую версию'),btn('include','Включить в комплект ИД','primary',s.included===s.version))
+ return '<div class="row">'+controls.join('')+btn('view','Просмотр акта')+'</div>'
+}
+function act(){
+ const i=inspections.find(x=>x[0]===s.actId)
+ return `<div class="row"><h1>АОСР-001 · v${s.version}</h1><span class="tag">${s.phase}</span>${btn('sources',s.sources?'Скрыть источники':'Показать источники','push')}</div>
+ ${btn('i'+s.actId,'ИН-00'+s.actId)} Армирование · ${i[2]} · ${i[5]} ${s.sources?' · Инспекция / БД КФО':''}
+ <p>Насосная станция · 10–11.12.2026 · ООО «Подрядчик» и заказчик · учебные полномочия П-01 и З-01</p>
+ ${s.comment?'<div class="notice">'+s.comment+(s.unresolved?' · открыто':' · ответ внесён')+'</div>':''}
+ ${editable()&&(s.unresolved||s.version>1)?btn('fix','Уточнить границы · оси 1–2'):''}
+ ${s.axes?'<span class="tag">Оси 1–2</span>':''}
+ ${s.role===5?'<p>Чертежи недоступны</p>':choices('001-КЖ · использована редакция '+s.rdUsed,'Рабочая документация · СТДО','sheet',Object.fromEntries(Object.entries(sheets).map(([k,v])=>[k,'Лист '+k+' · '+v])),s.sheet)}
+ ${s.rd===2?btn('newrd','Смоделировать выпуск редакции 3'):'Доступна редакция 3. Для работ сохранена редакция 2.'}
+ ${choices('Арматура А500С','Журнал применения · Ф-1 · П-015 · плавка 48236','mat',materials,s.mat)}
+ ${choices('Документы качества','Поставки МТР · партия и плавка','cert',materials.map((m,i)=>'№'+(124+i)+' · '+m),s.cert)}
+ <div class="row">${btn('geo',(s.geo?'✓ Убрать':'Приложить')+' ИС-07 · схема Ф-1',s.geo?'active':'',!editable())}
+ ${editable()?btn('extra4','Пример · 5 документов')+btn('extra5','Пример · 6 документов')+btn('extra0','Убрать дополнительные'):''}</div>
+ ${quality(s)}
+ ${choices('Последующие работы','Ручной выбор по проекту','next',nextWork,s.next)}
+ <label>Примечание инженера <input id="note" value="${esc(s.note)}" ${editable()&&!running()?'':'disabled'}></label>
+ <p>Подписи · ${s.signs.join(', ')||'ожидаются'}</p>
+ ${actions()}${s.versions.map((v,i)=>btn('old'+i,'Версия '+v.v+' · '+v.phase)).join(' ')}${history()}`
+}
+function quality(v){
+ const docs=v.cert==null?[]:['№'+(124+v.cert),...Array.from({length:v.extra},(_,i)=>'ДК-'+(301+i))]
+ return (docs.length>5?'Реестр РК-001 · v'+v.v+' · ': 'Документы качества · ')+(docs.join(', ')||'не приложены')
+}
+function paper(v){
+ const i=inspections.find(x=>x[0]===v.id)
+ return `<div class="paper"><small>Учебный образец · v${v.v} · 11.12.2026</small><h2>Акт освидетельствования скрытых работ № АОСР-001</h2>
+ <p>Производственный комплекс · Насосная станция<br>ООО «Подрядчик» и представитель заказчика</p>
+ <p>Армирование ${i[2]} ${v.axes?'· оси 1–2':''} · ${i[5]} · 10–11.12.2026</p>
+ ${btn('i'+v.id,'Основание · ИН-00'+v.id)}
+ <p>001-КЖ · лист ${v.sheet||'—'} · ред. ${v.rdUsed}<br>А500С · ${materials[v.mat]||'—'}</p>
+ <p>${quality(v)}<br>Исполнительная схема · ${v.geo?'ИС-07':'—'}</p>
+ <p>Последующие работы · ${nextWork[v.next]||'—'}<br>${esc(v.note)}</p>
+ <p>${v.phase} · Имитация ЭП · ${v.signs.join(', ')||'нет подписей'}</p></div>
+ ${btn('act','К реквизитам и источникам')} ${v.v===s.version?actions():''}`
+}
+function pack(){
+ return `<h1>ИД-КЖ-001 · Том 1</h1><p>Насосная станция / Ф-1 · Учебный перечень КЖ, ред. 1</p>
+ ${table(['Позиция','Основание','Состояние'],[['АОСР · армирование','Принятая часть',s.included?btn('included','Подписан · v'+s.included):'Нет акта'],['ИС-07','Приложение к акту',s.included?'В составе акта':'Ожидается'],['АОСР · бетонная подготовка','Отдельная работа','Отсутствует']])}
+ <b>Комплектность · ${s.included?2:0} из 3 · к итоговой приёмке не готов</b>
+ <p>Предварительные предъявления · ${s.snapshots.map((v,i)=>'№'+(i+1)+' · акт v'+v).join(', ')||'нет'}</p>
+ ${!s.role&&s.included?btn('submit','Предъявить для предварительной проверки','primary'):''}
+ ${s.role===4?btn('audit','Проверить комплектность','primary'):''}
+ ${s.audit?'<div class="notice">Не хватает АОСР на бетонную подготовку.'+(!s.included?' Также нужны акт армирования и схема.':'')+'</div>':''}
+ ${history()}`
+}
+function processView(){
+ return `<h1>${areaName()}</h1>
+ ${s.origin?'<article><small>Выбранная позиция WEB-FLT-08 · связь по шагу, требуется проверка</small><p>'+esc(s.origin)+'</p></article>':''}
+ <div class="row">${areaScenarios[s.area].map(n=>btn('run'+n,scenarios[n].id+' · '+scenarios[n].title)).join('')||'Подробный тренажёр для этой области пока не описан'}</div><p>Связи с процессом · проектное сопоставление</p>
+ ${btn('mute','Приглушить остальные') } ${btn('hide','Скрыть остальные')} ${btn('clear','Снять выделение')}
+ ${MODEL.steps.filter(x=>links[s.area].split(' ').includes(x.code)).map(x=>`<article><h2>${esc(x.code+' · '+x.title)}</h2><p>${esc(x.actor)}</p>
+ ${(substeps[x.code]||[]).map(k=>x.action.split('\n').find(line=>line.startsWith(k+'.'))).filter(Boolean).map(line=>'<p>'+esc(line)+'</p>').join('')}
+ <div class="row">${rules.filter(r=>r[1].split(' ').includes(x.code)).map(r=>btn('req'+r[0],ft(r[0]))).join('')}</div><details><summary>Действия, входы и результаты</summary><div style="white-space:pre-line">${esc([x.input,x.action,x.output].join('\n'))}</div></details>${btn('link'+x.code,'Открыть на схеме')}</article>`).join('')}
+ <p>Пользователь выбирает основание и подтверждает сведения. Система переносит реквизиты и сверяет связи. Фактический осмотр и выпуск исходной РД проходят вне прототипа.</p>`
+}
+function requirements(){
+ return `<h1>Требования к пилоту</h1><p>ФТ v0.1 · функциональные типы FT01–FT07 учитываются отдельно</p>
+ ${btn('questions','Только вопросы')} ${btn('hyp','Гипотезы')} ${btn('all','Все')}
+ ${s.filter==='questions'?'':rules.filter(r=>typeof s.filter==='number'?s.filter===r[0]:s.filter!=='hyp'||![2,18].includes(r[0])).map(([n,l,title,test,q])=>`<article><small>${ft(n)} · ${[2,18].includes(n)?'Подтверждено постановкой':'Гипотеза'} · Требуется обследование</small><h2>${title}</h2><p>Проверка · ${test}</p><p>Открыто · ${questions[q]}</p>${l.split(' ').map(k=>btn('link'+k,'Шаг '+k)).join(' ')} ${btn('tab1','Сценарии АОСР')}</article>`).join('')}
+ <h2>Открытые вопросы</h2><ol>${questions.map(q=>'<li>'+q+'</li>').join('')}</ol>`
+}
+function areaName(){return [...areas,...groups][s.area]}
+function menu(){
+ return `<aside><h3>Функции СИД</h3>${areas.map((x,i)=>btn('area'+i,x,s.area===i?'active':'')+(i===5?groups.map((g,j)=>btn('area'+(12+j),'0'+(j+1)+' · '+g,'sub '+(s.area===j+12?'active':''))).join(''):'')).join('')}
+ <small>Детально · оформление АОСР<br>Остальные связи предварительные</small></aside>`
+}
+function draw(){
+ if(s.width)modal.style.setProperty('--width',s.width+'px')
+ const t=s.tour,show=t&&!t.paused&&s.tab===2&&!s.catalog
+ const screens={list:registry,inspection,act,pack,preview:()=>paper(snapshot()),old:()=>paper(s.versions[s.old])}
+ const tabs=['Процесс','Сценарии','Прототип','Требования']
+ const top=`<header><strong>СИД</strong>${btn('tree','☰ Функции')}${btn('scheme','Схема СМР')}${btn('delta','Анализ документов')}${btn('catalog','Пройти сценарий','primary')}${t?.paused?btn('resume','Продолжить'):''}
+ ${btn('reset','Сброс','push')}${btn('full','Развернуть')}${btn('close','Закрыть ×')}</header>`
+ const tools=`<div class="row">${btn('list','Инспекции')}${s.version?btn('act','АОСР-001'):''}${btn('pack','Комплект ИД')}
+ <select id="role" class="push" aria-label="Учебная роль" ${running()?'disabled':''}>${roles.map((x,i)=>`<option value="${i}" ${s.role===i?'selected':''}>${x}</option>`).join('')}</select></div>`
+ modal.innerHTML=top+`<div class="layout">${tree?menu():''}<main>
+ <small>Демонстрационные данные · ${areaName()} · ${s.area===14?'Пилот АОСР':'Предварительные связи'}</small>
+ <nav>${tabs.map((x,i)=>btn('tab'+i,x,i===s.tab?'active':'')).join('')}</nav>
+ ${s.tab===2&&!s.catalog?tools:''}<output aria-live="polite">${esc(message)}</output>
+ ${s.catalog||s.tab===1?catalogue():s.tab===0?processView():s.tab===3?requirements():screens[s.page]()}
+ ${s.area===14&&s.tab===2?'<details><summary>Функции формирования ИД</summary>'+functions.map((x,i)=>btn('func'+i,x)).join(' ')+'</details>':''}
+ </main>${show?'<section class="'+(fold?'fold':'')+'">'+guide()+(fold?'':'<label>Ширина панели <input type="range" min="260" max="490" id="width" value="'+(s.width||335)+'"></label>')+'</section>':''}</div>`
+ remember()
+ if(show&&running()&&(!t.solo||hint)){
+ if(message){const status=$('section .box');if(status)status.insertAdjacentHTML('beforeend','<small>'+esc(message)+'</small>')}
+ const target=$('[data-a="'+step()+'"]')
+ if(target){
+ target.classList.add('focus')
+ const note=document.createElement('span');note.className='hint';note.textContent=tasks[step()][0]
+ target.after(note);target.scrollIntoView({block:'center',inline:'nearest'})
+ }
+ }
+}
+function highlight(mode){
+ const diagram=document.getElementById('diagram')
+ diagram.classList.toggle('ft-hide',mode==='hide')
+ diagram.classList.toggle('ft-mute',mode==='mute')
+ diagram.querySelectorAll('.node').forEach(n=>n.classList.toggle('ft-related',mode!=='clear'&&links[s.area].split(' ').includes(n.dataset.code)))
+}
+function scheme(code,delta=false){
+ if(document.getElementById('work').classList.contains('hidden')){
+ message='Для перехода к схеме войдите через «Начать проверку». Данные прототипа сохранятся.';draw();return
+ }
+ modal.close();document.getElementById('newViewScheme').click()
+ if(code)go(MODEL.steps.findIndex(r=>r.code===code))
+ if(delta){const d=document.getElementById('sidDelta08');d.open=true;d.scrollIntoView({block:'center'})}
+}
+function wrong(a){
+ if(a.startsWith('cert'))return 'Сертификат №'+(124+Number(a.slice(4)))+' · '+materials[Number(a.slice(4))]+'. Для Ф-1 нужна П-015, плавка 48236.'
+ if(/^i\d/.test(a)){const i=inspections.find(x=>x[0]===a.slice(1));return 'Выбрано: '+i[1]+' · '+i[2]+'. '+tasks[step()][1]}
+ if(a.startsWith('sheet'))return 'Выбран лист '+a.slice(5)+' · '+sheets[a.slice(5)]+'. Нужна схема армирования Ф-1.'
+ return tasks[step()][1]
+}
+function advance(skip){
+ const t=s.tour,a=step(),copy={...s,tour:null}
+ t.history.push(JSON.stringify(copy))
+ if(skip)t.skip.push(t.pos+1)
+ if(!apply(a)){t.history.pop();if(skip)t.skip.pop();return}
+ t.pos++;hint=false
+ if(step()){
+ const newRole=roleFor(step())
+ if(newRole!==s.role)message=outcomes[a]+'. Следующее действие выполняет '+roles[newRole]+'.'
+ s.role=newRole
+ }else if(!t.skip.length&&!s.done.includes(t.n))s.done.push(t.n)
+}
+function handle(a){
+ message=''
+ const t=s.tour,n=Number(a.match(/\d+$/)?.[0])
+ if(a==='close'){modal.close();return}
+ if(a==='full')modal.classList.toggle('full')
+ else if(a==='tree')tree=!tree
+ else if(a==='scheme'||a==='delta'||a.startsWith('link'))return scheme(a.startsWith('link')?a.slice(4):null,a==='delta')
+ else if(['mute','hide','clear'].includes(a)){highlight(a);if(a!=='clear')return scheme(links[s.area].split(' ')[0])}
+ else if(a.startsWith('req')){s.tab=3;s.filter=n;s.catalog=false}
+ else if(a.startsWith('area')){delete s.origin;s.area=n;s.tab=0;s.catalog=false}
+ else if(a.startsWith('func')){
+ s.tab=3;s.catalog=false;s.filter=[2,10,2,23,19,6,6,8,11,10,10,25][n];message=functions[n]+' · '+(n===7?'Результаты испытаний требуют детализации':'Связанное требование пилота')
+ }
+ else if(a.startsWith('tab')){s.tab=n;s.catalog=false;s.filter='all'}
+ else if(['questions','all','hyp'].includes(a)){s.tab=3;s.filter=a;s.catalog=false}
+ else if(a==='catalog'){s.catalog=true;s.tab=1}
+ else if(a==='solo'||a==='guided')solo=a==='solo'
+ else if(a.startsWith('run')||a==='restart'||a.startsWith('continue')){
+  const carry=a.startsWith('continue')
+  if(!carry&&s.version&&!confirm('Загрузить исходные данные задания вместо текущего примера?'))return
+  start(a==='restart'?t.n:n,carry);s.catalog=false
+ }else if(a==='reset'){
+ if(!confirm('Сбросить только демонстрационные данные СИД?'))return
+ s=fresh();tree=true;highlight('clear')
+ }else if(a==='fold')fold=!fold
+ else if(a==='analytics')t.analytics=!t.analytics
+ else if(a==='hint'||a==='repeat'){hint=true;fold=false}
+ else if(a==='pause'){t.paused=true;t.resume=JSON.stringify({...s,tour:null});message='Пауза. При продолжении восстановится состояние задания.'}
+ else if(a==='resume'){
+ if(t.resume)Object.assign(s,JSON.parse(t.resume),{tour:t})
+ t.paused=false;delete t.resume;s.tab=2;s.catalog=false
+ }else if(a==='end'){s.tour=null;tree=true}
+ else if(a==='back'&&t.pos){
+ s=JSON.parse(t.history.pop());t.pos--;t.skip=t.skip.filter(i=>i<=t.pos);s.tour=t
+ }else if(a==='skip'){
+ advance(true);message='Шаг пропущен. Для продолжения подставлен учебный результат.'
+ }else if(a==='sources')s.sources=!s.sources
+ else if(running()){
+ if(step()===a)advance(false)
+ else{message='Подсказка задания · '+wrong(a);const o=$('output');o.textContent=message;o.scrollIntoView({block:'center'});return}
+ }else if(['list','act','pack'].includes(a)){s.page=a;if(a==='act')s.id=s.actId}
+ else if(a==='retry'){s.retry=true;log('Повторное предъявление Ф-3','Замечания')}
+ else if(a==='newrd'){s.rd=3;message='Первоначальная связь сохранена'}
+ else if(a==='included'){s.old=s.versions.findIndex(v=>v.v===s.included);s.page=s.old<0?'preview':'old';s.id=s.actId}
+ else if(a.startsWith('old')){s.old=n;s.page='old'}
+ else if(!apply(a))message='Действие недоступно для текущей роли или состояния'
+ draw()
+}
+modal.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(b)handle(b.dataset.a)})
+modal.addEventListener('input',e=>{
+ const el=e.target
+ if(el.id==='width'){s.width=Number(el.value);modal.style.setProperty('--width',s.width+'px')}
+ if(el.id==='note'){s.note=el.value;s.saved=s.checked=false;const send=$('[data-a="send"]');if(send)send.disabled=true}
+ if(el.id==='find'||el.id==='result'){
+ for(const row of ui.querySelectorAll('tbody tr'))row.hidden=!row.textContent.toLowerCase().includes($('#find').value.toLowerCase())||!row.textContent.includes($('#result').value)
+ }
+ remember()
+})
+modal.addEventListener('change',e=>{if(e.target.id==='role'){s.role=Number(e.target.value);draw()}})
+function show(){if(!modal.open)modal.showModal();draw()}
+function entry(parent,label,open){
+ if(!parent)return
+ const b=document.createElement('button');b.type='button';b.className='ft-entry';b.textContent=label;b.onclick=open;parent.append(b)
+}
+entry(document.querySelector('#start'),'Открыть прототип СИД',show)
+entry(document.querySelector('.new-tabs'),'Функциональность СИД',show)
+function related(code,origin=''){
+ s.origin=origin
+ const idx=links.findIndex(row=>row.split(' ').includes(code))
+ s.area=['15','18'].includes(code)?14:code==='20'?16:code==='19'?17:idx<0?5:idx
+ s.tab=0;s.catalog=false;tree=true;message='Шаг '+code+' · '+links.map((r,i)=>r.split(' ').includes(code)?[...areas,...groups][i]:'').filter(Boolean).join(' · ')
+ show()
+}
+entry(document.querySelector('#sidIdFilter'),'Функции шага',()=>related(MODEL.steps[state.index].code))
+const delta=document.querySelector('#sidDelta08')
+function connect(){
+ for(const row of delta.querySelectorAll('.sd08-occ')){
+ const code=row.querySelector('.sd08-link')?.textContent.split(' ').pop()
+ if(code&&!row.querySelector('.ft-entry'))entry(row,'Функции шага '+code,()=>related(code,row.querySelector('p:nth-child(2)')?.textContent))
+ }
+}
+if(delta){new MutationObserver(connect).observe(delta,{childList:true,subtree:true});connect()}
+if(location.hash==='#sid-demo')show()
+})()
+</script>
 </body></html>
