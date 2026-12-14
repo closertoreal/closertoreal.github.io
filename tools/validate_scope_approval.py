@@ -11,7 +11,7 @@ import json
 import re
 import sys
 
-from change_scope_guard import git, manifest, valid_path
+from change_scope_guard import git, manifest, valid_path, approval_additions
 
 APPROVAL_ID_RE = re.compile(r"^[a-z][a-z0-9-]{2,63}$")
 MAX_REPLACEMENTS = 20
@@ -37,11 +37,8 @@ def check(base: str, head: str, approval_id: str) -> int:
         if len(data) > 256_000:
             raise ValueError("Approval JSON is too large")
         approval = json.loads(data.decode("utf-8"))
-        if not isinstance(approval, dict) or set(approval) != {"replacements"}:
-            raise ValueError("Approval must have only the 'replacements' key")
-        replacements = approval["replacements"]
-        if not isinstance(replacements, list) or not (1 <= len(replacements) <= MAX_REPLACEMENTS):
-            raise ValueError(f"Allowed replacement count: 1..{MAX_REPLACEMENTS}")
+        additions = approval_additions(approval, before)
+        replacements = approval.get("replacements", [])
         expected_text = {}
         for idx, item in enumerate(replacements, 1):
             if not isinstance(item, dict) or set(item) != {"path", "old", "new"}:
@@ -66,7 +63,7 @@ def check(base: str, head: str, approval_id: str) -> int:
             expected_text[path] = expected_text[path].replace(old, new, 1)
         print(
             f"PASS: approval-only PR adds {approved_path}; "
-            f"{len(replacements)} well-formed exact replacement(s), "
+            f"{len(replacements)} well-formed exact replacement(s), {len(additions)} exact addition(s), "
             f"no changes to website, scripts or workflows."
         )
         return 0
