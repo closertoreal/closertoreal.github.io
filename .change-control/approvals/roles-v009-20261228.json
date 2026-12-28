@@ -1,0 +1,34 @@
+{
+  "replacements": [
+    {
+      "path": "index.html",
+      "old": "{\"order\":10,\"code\":\"6\",\"layer\":3,\"actorKey\":\"gsn\",\"actor\":\"Орган государственного строительного надзора\",\"actorColor\":\"#dc2626\"",
+      "new": "{\"order\":10,\"code\":\"6\",\"layer\":3,\"actorKey\":\"gsn\",\"actor\":\"Органы государственного строительного и экологического надзора (по применимости)\",\"actorColor\":\"#dc2626\""
+    },
+    {
+      "path": "index.html",
+      "old": "{\"order\":19,\"code\":\"17\",\"layer\":4,\"actorKey\":\"gsn\",\"actor\":\"Орган государственного строительного надзора\",\"actorColor\":\"#dc2626\"",
+      "new": "{\"order\":19,\"code\":\"17\",\"layer\":4,\"actorKey\":\"gsn\",\"actor\":\"Органы государственного строительного и экологического надзора (по применимости)\",\"actorColor\":\"#dc2626\""
+    },
+    {
+      "path": "index.html",
+      "old": "{\"order\":22,\"code\":\"18\",\"layer\":6,\"actorKey\":\"multi\",\"actor\":\"Участники строительства\",\"actorColor\":\"#475569\"",
+      "new": "{\"order\":22,\"code\":\"18\",\"layer\":6,\"actorKey\":\"multi\",\"actor\":\"Заказчик\\nПроектировщик\\nЛицо, осуществляющее строительство\",\"actorColor\":\"#475569\""
+    },
+    {
+      "path": "index.html",
+      "old": "{\"order\":24,\"code\":\"22\",\"layer\":7,\"actorKey\":\"supplier\",\"actor\":\"Поставщик / изготовитель\",\"actorColor\":\"#d97706\"",
+      "new": "{\"order\":24,\"code\":\"22\",\"layer\":7,\"actorKey\":\"multi\",\"actor\":\"Лицо, осуществляющее строительство\\nПоставщик / изготовитель\",\"actorColor\":\"#475569\""
+    },
+    {
+      "path": "index.html",
+      "old": "{\"order\":33,\"code\":\"29\",\"layer\":15,\"actorKey\":\"customer\",\"actor\":\"Заказчик / эксплуатирующее подразделение\",\"actorColor\":\"#2563eb\"",
+      "new": "{\"order\":33,\"code\":\"29\",\"layer\":15,\"actorKey\":\"customer\",\"actor\":\"Заказчик\",\"actorColor\":\"#2563eb\""
+    },
+    {
+      "path": "index.html",
+      "old": ".actor-badge{padding:5px 9px;",
+      "new": ".actor-badge{white-space:pre-line;overflow-wrap:anywhere;min-width:0;padding:5px 9px;"
+    }
+  ]
+}
